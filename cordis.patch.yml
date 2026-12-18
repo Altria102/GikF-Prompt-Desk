@@ -1,0 +1,10 @@
+# Altria prompt deck bundle 层：只插入插件自己这一行。
+# 宿主半边在构造时把数据目录注册成技能提供者；不写任何路径——
+# 数据目录与模板目录都走 deck.js 的默认值，需要时才在这行的 config 里覆盖：
+#   config:
+#     dataDir: '<换成别的目录>'
+#     templateDir: '<换成别的模板目录>'
+- insert:
+    - id: altria-prompt-deck
+      name: '@local/altria-prompt-deck'
+      config: {}

@@ -1,0 +1,39 @@
+{
+  "name": "@local/altria-prompt-deck",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "画图技能台：数据目录即名单，把插件自带与自建的技能注册给 DSH",
+  "engines": {
+    "dsh": ">=0.2.0"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./deck": "./deck.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "deck.js",
+    "client.js",
+    "cordis.patch.yml",
+    "skills"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  }
+}
