@@ -352,52 +352,228 @@ window.__ModuleLoader__.load({
 
     /* ------------------------------------------------------------ tokens */
 
-    // Apple's ladder, scaled for a narrow panel: one blue accent, hairline
-    // borders, negative tracking on every readable size, no decorative
-    // shadows (the system keeps exactly one, for product imagery — this pane
-    // has no imagery, so it has none).
-    //
-    //   12  fine-print  — chips, kickers, mono
-    //   14  caption     — descriptions, secondary copy, buttons
-    //   17  body        — row names, card titles (DESIGN.md runs body at 17)
-    //   21  tagline     — pane title
+    /**
+     * 墨刻 Inkwell 设计变量（design/tokens.css 的运行时内联版）：本插件没有
+     * 独立的 css 文件加载通道，直接把一段 <style> 打进 document.head，一次。
+     * 夜读主题（data-theme="dark" 由桌面壳决定）与浅色纸都定义在这里。
+     */
+    function installInkwellTokens() {
+      if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return
+      if (document.getElementById('gikf-inkwell-tokens')) return
+      const style = document.createElement('style')
+      style.id = 'gikf-inkwell-tokens'
+      style.textContent = [
+        ':root, [data-theme="light"] {',
+        '  --gk-bg: #F5F1E8; --gk-surface: #FBF8F2; --gk-surface-2: #ECE6D9;',
+        '  --gk-text: #1B1915; --gk-muted: #67604F;',
+        '  --gk-line: #DCD4C3; --gk-line-strong: #8F856F;',
+        '  --gk-rule: #1B1915;',
+        '  --gk-primary: #1B1915; --gk-primary-soft: #E9E3D5;',
+        '  --gk-accent: #B3341C;',
+        '  --gk-warning-fill: #D09A1E;',
+        "  --gk-serif: Charter, Georgia, 'Songti SC', 'Source Han Serif SC', 'STSong', serif;",
+        "  --gk-sans: -apple-system, 'SF Pro Text', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', sans-serif;",
+        "  --gk-kai: 'Kaiti SC', 'STKaiti', KaiTi, serif;",
+        '}',
+        '[data-theme="dark"] {',
+        '  --gk-bg: #141310; --gk-surface: #1C1A16; --gk-surface-2: #26231D;',
+        '  --gk-text: #E4DDCF; --gk-muted: #A39A8B;',
+        '  --gk-line: #3A362C; --gk-line-strong: #5C5546;',
+        '  --gk-rule: #E4DDCF;',
+        '  --gk-primary: #E4DDCF; --gk-primary-soft: #2A261F;',
+        '  --gk-accent: #E57A5F;',
+        '  --gk-warning-fill: #D09A1E;',
+        '}',
+      ].join('\n')
+      document.head.appendChild(style)
+    }
+    installInkwellTokens()
+
+    /**
+     * 墨刻 Inkwell：纸与墨。引用上表的 --gk-* 变量，壳的深浅切换自动生效。
+     * 字体分工按 DESIGN.md：宋体管读（标题、正文），黑体管用（按钮、导航）。
+     */
     const T = {
-      font: 'var(--dsw-font-family, inherit)',
+      font: 'var(--gk-sans)',
+      serif: 'var(--gk-serif)',
+      kai: 'var(--gk-kai)',
       mono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-      // The pane is ~480px wide and the list runs to 87 rows, so the ladder is
-      // Apple's own pulled down one notch: 11 / 12.5 / 14 / 16 instead of
-      // 12 / 14 / 17 / 21. Same four steps, same names, tighter.
-      size: { xs: 11, sm: 12.5, md: 14, lg: 16 },
-      weight: { body: 400, strong: 600 },
-      // Negative tracking shrinks with the type: -0.08 → -0.24px, never the
-      // display values, which would close up 11px text.
-      tracking: { xs: '-0.08px', sm: '-0.15px', md: '-0.24px' },
-      leading: { tight: 1.3, body: 1.45, loose: 1.55 },
-      // 3 / 6 / 8 / 12 / 17 — one step down from the 4/8/12/17/24 ladder.
-      gap: { xxs: 3, xs: 6, sm: 8, md: 12, lg: 17 },
-      radius: { xs: 5, sm: 8, md: 11, lg: 18, pill: 9999 },
+      size: { xs: 12, sm: 13, md: 14, lg: 16, xl: 17 },
+      weight: { body: 400, medium: 500, strong: 600, heavy: 700 },
+      tracking: { xs: '0.02em', sm: '0.01em', md: '0em' },
+      leading: { tight: 1.25, body: 1.55, loose: 1.75 },
+      gap: { xxs: 4, xs: 8, sm: 12, md: 16, lg: 24 },
+      radius: { xs: 2, sm: 2, md: 4, lg: 4, pill: 2 },
       c: {
-        canvas: 'var(--dsw-alias-bg-layer-1, transparent)',
-        surface: 'var(--dsw-alias-bg-layer-2, transparent)',
-        raised: 'var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-layer-2, transparent))',
-        hairline: 'var(--dsw-alias-border-l1)',
-        hairlineStrong: 'var(--dsw-alias-border-l2)',
-        ink: 'var(--dsw-alias-label-primary)',
-        body: 'var(--dsw-alias-label-secondary)',
-        mute: 'var(--dsw-alias-label-tertiary)',
-        caption: 'var(--dsw-alias-label-caption)',
-        accent: 'var(--dsw-alias-brand-primary)',
+        canvas: 'var(--gk-bg)',
+        surface: 'var(--gk-surface)',
+        raised: 'var(--gk-surface)',
+        hairline: 'var(--gk-line)',
+        hairlineStrong: 'var(--gk-line-strong)',
+        ink: 'var(--gk-text)',
+        body: 'var(--gk-text)',
+        mute: 'var(--gk-muted)',
+        caption: 'var(--gk-muted)',
+        accent: 'var(--gk-accent)',
+        primary: 'var(--gk-primary)',
+        primarySoft: 'var(--gk-primary-soft)',
+        rule: 'var(--gk-rule)',
       },
-      hair: '1px solid var(--dsw-alias-border-l1)',
-      hairStrong: '1px solid var(--dsw-alias-border-l2)',
-      // The system-wide press: every control shrinks 5%.
+      hair: '1px solid var(--gk-line)',
+      hairStrong: '1px solid var(--gk-line-strong)',
+      ruleThick: '3px solid var(--gk-rule)',
       press: 'scale(0.95)',
       ease: 'transform 120ms ease, background-color 120ms ease, border-color 120ms ease, color 120ms ease',
     }
-
     /* --------------------------------------------------------------- atoms */
 
     const S = {
+      /* ---------------- 墨刻两栏骨架：左分组导航 + 右列表 + 底部详情条 -------- */
+      deck: {
+        display: 'flex',
+        height: '100%',
+        minHeight: 0,
+        fontFamily: T.font,
+        fontSize: T.size.sm,
+        lineHeight: T.leading.body,
+        color: T.c.ink,
+        background: T.c.canvas,
+      },
+      nav: {
+        flex: '0 0 140px',
+        display: 'flex',
+        flexDirection: 'column',
+        minHeight: 0,
+        borderRight: T.hair,
+        background: T.c.surface,
+      },
+      navHead: {
+        flex: '0 0 auto',
+        padding: '16px 12px 8px',
+        borderBottom: T.ruleThick,
+        marginBottom: T.gap.xs,
+      },
+      navTitle: {
+        fontFamily: T.serif,
+        fontSize: T.size.md,
+        fontWeight: T.weight.strong,
+        lineHeight: T.leading.tight,
+        letterSpacing: '0.02em',
+        color: T.c.ink,
+      },
+      navSub: {
+        marginTop: 2,
+        fontSize: T.size.xs,
+        color: T.c.mute,
+        fontVariantNumeric: 'tabular-nums',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+      },
+      navGroups: {
+        flex: '1 1 auto',
+        overflowY: 'auto',
+        padding: '4px 8px 8px',
+        minHeight: 0,
+      },
+      navItem: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: T.gap.xs,
+        width: '100%',
+        boxSizing: 'border-box',
+        margin: 0,
+        padding: '6px 10px',
+        border: 'none',
+        borderLeft: '2px solid transparent',
+        borderRadius: T.radius.xs,
+        background: 'transparent',
+        color: T.c.body,
+        fontSize: T.size.sm,
+        fontFamily: 'inherit',
+        textAlign: 'left',
+        cursor: 'pointer',
+      },
+      navItemOn: {
+        background: T.c.primarySoft,
+        borderLeftColor: T.c.accent,
+        color: T.c.ink,
+      },
+      navDot: {
+        flex: '0 0 auto',
+        width: 6,
+        height: 6,
+        borderRadius: '50%',
+        background: 'transparent',
+        border: '1px solid ' + T.c.hairlineStrong,
+      },
+      navName: {
+        flex: '1 1 auto',
+        minWidth: 0,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+      },
+      navCount: {
+        flex: '0 0 auto',
+        color: T.c.mute,
+        fontVariantNumeric: 'tabular-nums',
+      },
+      navFoot: {
+        flex: '0 0 auto',
+        padding: T.gap.xs,
+        borderTop: T.hair,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: T.gap.xxs,
+      },
+      deckMain: {
+        flex: '1 1 auto',
+        display: 'flex',
+        flexDirection: 'column',
+        minWidth: 0,
+        minHeight: 0,
+        background: T.c.canvas,
+      },
+      list: {
+        flex: '1 1 auto',
+        overflowY: 'auto',
+        padding: '12px 16px 16px',
+        minHeight: 0,
+      },
+      detailBar: {
+        flex: '0 0 auto',
+        borderTop: T.ruleThick,
+        background: T.c.surface,
+        padding: '12px 16px',
+        maxHeight: 210,
+        overflowY: 'auto',
+      },
+      detailHead: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: T.gap.xs,
+      },
+      detailTitle: {
+        flex: '1 1 auto',
+        fontFamily: T.serif,
+        fontSize: T.size.lg,
+        fontWeight: T.weight.strong,
+        lineHeight: T.leading.tight,
+        color: T.c.ink,
+      },
+      detailFull: {
+        margin: '8px 0 12px',
+        fontFamily: T.serif,
+        fontSize: T.size.sm,
+        lineHeight: 1.75,
+        color: T.c.ink,
+      },
+      detailActs: {
+        display: 'flex',
+        gap: T.gap.xs,
+        flexWrap: 'wrap',
+      },
       root: {
         display: 'flex',
         flexDirection: 'column',
@@ -518,25 +694,23 @@ window.__ModuleLoader__.load({
         color: T.c.mute,
         textAlign: 'center',
       },
-      /* -------- each group is a utility card: 18px, hairline, rows inside --- */
+      /* ---- 组段 = 墨刻栏目：粗线压顶，宋体小标题，行间只靠细线（无卡片框） ---- */
       groupCard: {
-        margin: '0 0 12px',
-        border: T.hair,
-        borderRadius: T.radius.lg,
-        background: T.c.surface,
+        margin: '0 0 16px',
+        borderTop: T.ruleThick,
         overflow: 'hidden',
       },
       groupHead: {
         display: 'flex',
         alignItems: 'baseline',
-        justifyContent: 'center',
         gap: T.gap.xs,
-        padding: '12px 12px 6px',
+        padding: '10px 2px 6px',
       },
       groupTitle: {
+        fontFamily: T.serif,
         fontSize: T.size.md,
         fontWeight: T.weight.strong,
-        letterSpacing: '0',
+        letterSpacing: '0.02em',
         color: T.c.ink,
         minWidth: 0,
         overflow: 'hidden',
@@ -552,9 +726,8 @@ window.__ModuleLoader__.load({
       },
       groupList: {
         margin: 0,
-        // Bottom carries the same 12px the group head carries on top, so the
-        // card closes evenly instead of pinching the last row against the edge.
-        padding: '0 12px 10px',
+        // 墨刻无卡片框：列表贴边排，行与行之间靠细线分。
+        padding: 0,
       },
 
       /* -------- the two sub-pages of this tab: a segmented control, nothing more --- */
@@ -801,128 +974,6 @@ window.__ModuleLoader__.load({
       },
 
       /* -------- second level: one skill's SKILL.md, read in place -------- */
-      scrim: {
-        position: 'fixed',
-        inset: 0,
-        zIndex: 60,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: T.gap.md,
-        background: 'rgba(0,0,0,.45)',
-      },
-      sheet: {
-        display: 'flex',
-        flexDirection: 'column',
-        width: 'min(560px, 100%)',
-        maxHeight: '82%',
-        minHeight: 0,
-        background: T.c.canvas,
-        border: T.hairStrong,
-        borderRadius: T.radius.lg,
-        // The system keeps exactly one shadow, for things that leave the page.
-        // A sheet floats above it, so it is the one that gets it.
-        boxShadow: '0 20px 60px rgba(0,0,0,.4)',
-        overflow: 'hidden',
-      },
-      sheetHead: {
-        display: 'flex',
-        alignItems: 'flex-start',
-        justifyContent: 'space-between',
-        gap: T.gap.sm,
-        padding: '12px 12px 10px',
-        borderBottom: T.hair,
-        flex: '0 0 auto',
-      },
-      sheetTitle: {
-        fontSize: T.size.lg,
-        fontWeight: T.weight.strong,
-        lineHeight: T.leading.tight,
-        letterSpacing: '0.231px',
-        color: T.c.ink,
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        whiteSpace: 'nowrap',
-      },
-      sheetMeta: {
-        marginTop: T.gap.xxs,
-        fontSize: T.size.xs,
-        letterSpacing: T.tracking.xs,
-        color: T.c.caption,
-        fontVariantNumeric: 'tabular-nums',
-      },
-      sheetClose: {
-        flex: '0 0 auto',
-        width: 28,
-        height: 28,
-        padding: 0,
-        border: 'none',
-        borderRadius: T.radius.pill,
-        background: 'transparent',
-        color: T.c.body,
-        fontSize: 15,
-        lineHeight: '24px',
-        fontFamily: 'inherit',
-        cursor: 'pointer',
-        transition: T.ease,
-      },
-      sheetBody: {
-        flex: '1 1 auto',
-        minHeight: 0,
-        overflowY: 'auto',
-        padding: T.gap.md,
-        textAlign: 'left',
-      },
-      sheetText: {
-        fontSize: T.size.sm,
-        lineHeight: T.leading.loose,
-        letterSpacing: T.tracking.sm,
-        color: T.c.body,
-        margin: '0 0 ' + T.gap.sm + 'px',
-      },
-      sheetKicker: {
-        fontSize: T.size.xs,
-        fontWeight: T.weight.strong,
-        letterSpacing: T.tracking.xs,
-        textTransform: 'uppercase',
-        color: T.c.caption,
-        margin: '0 0 ' + T.gap.xs + 'px',
-      },
-      sheetCode: {
-        margin: 0,
-        padding: T.gap.sm,
-        borderRadius: T.radius.sm,
-        background: T.c.surface,
-        border: T.hair,
-        fontFamily: T.mono,
-        fontSize: T.size.xs,
-        lineHeight: 1.6,
-        color: T.c.body,
-        whiteSpace: 'pre-wrap',
-        wordBreak: 'break-word',
-        maxHeight: '46vh',
-        overflowY: 'auto',
-      },
-      sheetMuted: {
-        fontSize: T.size.sm,
-        letterSpacing: T.tracking.sm,
-        color: T.c.caption,
-        padding: '4px 0',
-      },
-      sheetError: {
-        fontSize: T.size.sm,
-        lineHeight: T.leading.loose,
-        color: 'var(--dsw-alias-state-error-primary)',
-        padding: '4px 0',
-      },
-      sheetFoot: {
-        display: 'flex',
-        justifyContent: 'flex-end',
-        gap: T.gap.xxs,
-        padding: '10px 12px',
-        borderTop: T.hair,
-        flex: '0 0 auto',
-      },
     }
 
     /** Apple's only press state: every control shrinks 5% while held. */
@@ -1251,73 +1302,6 @@ window.__ModuleLoader__.load({
      * skill file and the skill itself are untouched, so a wrong click costs an
      * arrangement, never a skill.
      */
-    /**
-     * Second level: one skill's SKILL.md, read in place. A sheet rather than a
-     * file-manager handoff — the pane stays put, and the same 18px / hairline
-     * language carries up a level. Esc and a click on the scrim both close it;
-     * the sheet swallows its own clicks so a drag inside never dismisses it.
-     */
-    function DetailSheet({ name, directory, data, error, loading, onClose, onOpenDir, onCopyPath }) {
-      useEffect(() => {
-        const onKey = (event) => {
-          if (event && event.key === 'Escape') onClose()
-        }
-        document.addEventListener('keydown', onKey)
-        return () => document.removeEventListener('keydown', onKey)
-      }, [onClose])
-
-      const metaLine = [
-        data && typeof data.chars === 'number' ? data.chars + ' 字符' : '',
-      ].filter(Boolean).join(' · ')
-
-      return h('div', {
-        style: S.scrim,
-        onClick: onClose,
-        role: 'presentation',
-      },
-        h('div', {
-          style: S.sheet,
-          role: 'dialog',
-          'aria-modal': 'true',
-          'aria-label': name + ' 的详情',
-          onClick: (event) => event.stopPropagation(),
-        },
-          h('div', { style: S.sheetHead },
-            h('div', { style: { minWidth: 0 } },
-              h('div', { style: S.sheetTitle, title: name }, name),
-              metaLine ? h('div', { style: S.sheetMeta }, metaLine) : null),
-            h('button', {
-              type: 'button',
-              style: S.sheetClose,
-              title: '关闭（Esc）',
-              'aria-label': '关闭详情',
-              onClick: onClose,
-              onMouseDown: (event) => { event.currentTarget.style.transform = T.press },
-              onMouseUp: (event) => { event.currentTarget.style.transform = '' },
-              onMouseLeave: (event) => { event.currentTarget.style.transform = '' },
-            }, '\u2715')),
-          h('div', { style: S.sheetBody },
-            loading ? h('div', { style: S.sheetMuted }, '正在读 SKILL.md…') : null,
-            error ? h('div', { style: S.sheetError }, error) : null,
-            data && data.description
-              ? h('div', { style: S.sheetText }, data.description)
-              : null,
-            data && data.body
-              ? h('div', null,
-                  h('div', { style: S.sheetKicker }, 'SKILL.md'),
-                  h('pre', { style: S.sheetCode }, data.body))
-              : null,
-            data && data.truncated
-              ? h('div', { style: S.sheetMuted }, '正文超过 200000 字符，后面截掉了。')
-              : null),
-          h('div', { style: S.sheetFoot },
-            directory
-              ? h(TextButton, { label: '打开目录', title: '在文件管理器里打开这个技能的目录', onClick: onOpenDir })
-              : null,
-            directory
-              ? h(TextButton, { label: '复制路径', title: '把 SKILL.md 的路径复制到剪贴板', onClick: onCopyPath })
-              : null)))
-    }
 
     function SkillMenu({ at, skill, groups, currentGroup, onAssign, onNote, onOpen, onDetail, onClose }) {
       const name = String((skill && skill.name) || '')
@@ -1781,11 +1765,20 @@ window.__ModuleLoader__.load({
           return !assigned || !knownGroupIds.has(assigned)
         }),
       })
+      // 关掉的技能是自己的一个段：不开的技能也要能找到、能再打开，
+      //「关掉＝消失」会让人以为文件被删了。
+      buckets.push({
+        id: '__hidden__',
+        title: '已关闭',
+        items: hiddenSkills,
+      })
       const showEmpty = payload && skills.length === 0 && !failure
       // List empty because everything in it was switched off reads differently
       // from a data directory nobody has filled yet — say which one it is.
       const allHidden = skills.length === 0 && hiddenNames.length > 0
 
+      /** 当前选中的分组：__all__ 全部，__ungrouped__ 未分组，其他 = 分组 id。 */
+      const [activeGroupId, setActiveGroupId] = useState('__all__')
       // Two lines, like the host's own sub-nav: a 21px title and one meta line
       // that carries the count. Actions sit to the right, not in the flow.
       const headerMetaText = loading && !payload
@@ -1795,16 +1788,36 @@ window.__ModuleLoader__.load({
           // otherwise would make a switched-off skill look deleted.
           ? skills.length + ' 个已启用 · ' + hiddenNames.length + ' 个已关闭'
           : skills.length + ' 个技能 · 点名字插入指令'
+      // 选中分组过滤：__all__ 全量；__ungrouped__ 只有未分组段；其他只留该组。
+      const visibleBuckets = activeGroupId === '__all__'
+        ? buckets
+        : activeGroupId === '__ungrouped__'
+          ? buckets.filter((bucket) => bucket.id === '')
+          : buckets.filter((bucket) => bucket.id === activeGroupId)
 
-      return h('div', { style: S.root },
-        h('div', { style: S.header },
-          h('div', { style: S.headerText },
-            h('h2', { style: S.headerTitle }, '画图技能'),
-            h('div', {
-              style: S.headerMeta,
-              title: '点技能名把 /技能名 插进输入框，回车就加载',
-            }, headerMetaText)),
-          h('div', { style: S.headerActions },
+      return h('div', { style: S.deck },
+        // ── 左：分组导航 ──
+        h('div', { style: S.nav },
+          h('div', { style: S.navHead },
+            h('div', { style: S.navTitle }, '画图技能'),
+            h('div', { style: S.navSub, title: '点技能名把 /技能名 插进输入框，回车就加载' }, headerMetaText)),
+          h('nav', { role: 'navigation', style: S.navGroups },
+            h('button', {
+              style: Object.assign({}, S.navItem, activeGroupId === '__all__' ? S.navItemOn : {}),
+              onClick: () => setActiveGroupId('__all__'),
+            },
+              h('span', { style: S.navDot, 'data-on': activeGroupId === '__all__' ? 'true' : 'false' }),
+              h('span', { style: S.navName }, '全部'),
+              h('span', { style: S.navCount }, String(skills.length + hiddenSkills.length))),
+            buckets.map((bucket) => h('button', {
+              key: 'nav-' + (bucket.id || 'ungrouped'),
+              style: Object.assign({}, S.navItem, activeGroupId === (bucket.id === '' ? '__ungrouped__' : bucket.id) ? S.navItemOn : {}),
+              onClick: () => setActiveGroupId(bucket.id === '' ? '__ungrouped__' : bucket.id),
+            },
+              h('span', { style: S.navDot, 'data-on': activeGroupId === (bucket.id === '' ? '__ungrouped__' : bucket.id) ? 'true' : 'false' }),
+              h('span', { style: S.navName }, bucket.title),
+              h('span', { style: S.navCount }, String(bucket.items.length))))),
+          h('div', { style: S.navFoot },
             h(TextButton, {
               label: groupsOpen ? '收起分组' : '分组管理',
               title: '建分组、改名、删除；右键技能可以移进分组',
@@ -1816,13 +1829,15 @@ window.__ModuleLoader__.load({
               disabled: loading,
               onClick: load,
             }))),
-        h('div', { style: S.body },
+
+        // ── 右：列表区 ──
+        h('div', { style: S.deckMain },
           feedback ? h(Notice, feedback) : null,
           notice ? h(Notice, notice) : null,
           !payload && loading
             ? h('div', { style: S.empty }, h('div', { style: S.emptyTitle }, '正在读取数据目录…'))
             : null,
-          showEmpty
+          showEmpty && visibleBuckets.every((bucket) => bucket.items.length === 0)
             ? h('div', { style: S.empty },
                 h('div', { style: S.emptyTitle }, allHidden
                   ? '技能都被关掉了（' + hiddenNames.length + ' 个）'
@@ -1830,8 +1845,8 @@ window.__ModuleLoader__.load({
                 dataDir ? h('div', { style: Object.assign({}, S.mono, { marginBottom: 2 }) }, dataDir) : null,
                 skillsDir ? h('div', { style: S.mono }, skillsDir) : null,
                 h('div', { style: S.hint }, allHidden
-                  ? '技能文件夹都还在原地，在下面的「已关闭」里把它们打开就回到已启用。'
-                  : '把带 SKILL.md 的技能文件夹放进技能目录，点右上角「刷新」就会出现在这里。'))
+                  ? '技能文件夹都还在原地，在「已关闭」组里把它们打开就回到已启用。'
+                  : '把带 SKILL.md 的技能文件夹放进技能目录，点「刷新」就会出现在这里；AI 也可以直接帮你放。'))
             : null,
           groupsOpen
             ? h(GroupManager, {
@@ -1843,102 +1858,90 @@ window.__ModuleLoader__.load({
                 })),
               })
             : null,
-          skills.length > 0
-            ? buckets.map((bucket) => (bucket.items.length === 0
-                ? null
-                : h('section', { key: 'bucket-' + bucket.id, style: S.groupCard },
-                    h('div', { style: S.groupHead },
-                      h('div', { style: S.groupTitle }, bucket.title),
-                      h('div', { style: S.groupCount }, String(bucket.items.length))),
-                    h('div', { role: 'list', style: S.groupList },
-                          bucket.items.map((skill, index) => h(SkillRow, {
-                            key: String((skill && skill.name) || index),
-                            skill,
-                            note: noteOf(skill.name),
-                            hit: hitName === String((skill && skill.name) || ''),
-                            noteFresh: freshNote === String((skill && skill.name) || ''),
-                            editingNote: noteEdit === String((skill && skill.name) || ''),
-                            noteDraft,
-                            onNoteChange: setNoteDraft,
-                            onNoteCommit: commitNote,
-                            onNoteCancel: cancelNote,
-                            last: index === bucket.items.length - 1,
-                            busy: Boolean(busyName),
-                            onActivate: insert,
-                            onToggle: toggleHidden,
-                            onOpen: openSkillDir,
-                            onMenu: (event, target) => {
-                              const src = (event && event.nativeEvent) || event || {}
-                              setMenu({
-                                x: Number(src.clientX || 0),
-                                y: Number(src.clientY || 0),
-                                skill: target,
-                              })
-                            },
-                          }))))))
+          h('div', { style: S.list },
+              visibleBuckets.map((bucket) => (bucket.items.length === 0
+                  ? null
+                  : h('section', { key: 'bucket-' + bucket.id, style: S.groupCard },
+                      h('div', { style: S.groupHead },
+                        h('div', { style: S.groupTitle }, bucket.title),
+                        h('div', { style: S.groupCount }, String(bucket.items.length))),
+                      h('div', { role: 'list', style: S.groupList },
+                            bucket.items.map((skill, index) => h(SkillRow, {
+                              key: String((skill && skill.name) || index),
+                              skill,
+                              off: bucket.id === '__hidden__',
+                              note: noteOf(skill.name),
+                              hit: hitName === String((skill && skill.name) || ''),
+                              noteFresh: freshNote === String((skill && skill.name) || ''),
+                              editingNote: noteEdit === String((skill && skill.name) || ''),
+                              noteDraft,
+                              onNoteChange: setNoteDraft,
+                              onNoteCommit: commitNote,
+                              onNoteCancel: cancelNote,
+                              last: index === bucket.items.length - 1,
+                              busy: Boolean(busyName),
+                              onActivate: insert,
+                              onToggle: toggleHidden,
+                              onOpen: openSkillDir,
+                              onMenu: (event, target) => {
+                                const src = (event && event.nativeEvent) || event || {}
+                                setMenu({
+                                  x: Number(src.clientX || 0),
+                                  y: Number(src.clientY || 0),
+                                  skill: target,
+                                })
+                              },
+                            }))))))
+          ),
+            skippedList.length > 0
+              ? h('section', { style: S.groupCard },
+                  h('div', { style: S.groupHead },
+                    h('div', { style: S.groupTitle }, '跳过'),
+                    h('div', { style: S.groupCount }, String(skippedList.length))),
+                  h('div', { role: 'list', style: S.groupList },
+                    skippedList.map((item, index) => h('div', {
+                      key: String((item && item.dir) || index),
+                      role: 'listitem',
+                      style: Object.assign({}, S.row, {
+                        borderBottom: index === skippedList.length - 1 ? 'none' : T.hair,
+                      }),
+                    },
+                      h('div', { style: S.rowLine },
+                        h('span', { style: Object.assign({}, S.name, { flex: '1 1 auto', minWidth: 0 }), title: String((item && item.dir) || '') },
+                          String((item && item.dir) || '')),
+                        h('span', { style: Object.assign({}, S.desc, { flex: '0 1 auto', textAlign: 'right' }) },
+                          String((item && item.reason) || '')))))))
             : null,
-          skippedList.length > 0
-            ? h('section', { style: S.groupCard },
-                h('div', { style: S.groupHead },
-                  h('div', { style: S.groupTitle }, '跳过'),
-                  h('div', { style: S.groupCount }, String(skippedList.length))),
-                h('div', { role: 'list', style: S.groupList },
-                  skippedList.map((item, index) => h('div', {
-                    key: String((item && item.dir) || index),
-                    role: 'listitem',
-                    style: Object.assign({}, S.row, {
-                      borderBottom: index === skippedList.length - 1 ? 'none' : T.hair,
-                    }),
-                  },
-                    h('div', { style: S.rowLine },
-                      h('span', { style: Object.assign({}, S.name, { flex: '1 1 auto', minWidth: 0 }), title: String((item && item.dir) || '') },
-                        String((item && item.dir) || '')),
-                      h('span', { style: Object.assign({}, S.desc, { flex: '0 1 auto', textAlign: 'right' }) },
-                        String((item && item.reason) || '')))))))
+          // ── 底部详情条：选中技能的完整描述与快捷操作，替代遮罩弹窗 ──
+          detail
+            ? h('div', { style: S.detailBar },
+                h('div', { style: S.detailHead },
+                  h('span', { style: S.detailTitle }, String(detail.name || '')),
+                  h(TextButton, { label: '关闭', title: '收起详情', onClick: closeDetail })),
+                detail.loading
+                  ? h('div', { style: S.detailFull }, '正在读取 SKILL.md…')
+                  : detail.error
+                    ? h('div', { style: Object.assign({}, S.detailFull, { color: T.c.accent }) }, '读不到：' + String(detail.error))
+                    : h('div', { style: S.detailFull }, String((detail.data && detail.data.description) || '')),
+                h('div', { style: S.detailActs },
+                  h(TextButton, { label: '编辑', title: '在详情条里编辑 SKILL.md（下一票实现）', onClick: () => {} }),
+                  h(TextButton, { label: '打开目录', title: '在文件管理器里打开这个技能目录', onClick: () => openSkillDir({ name: detail.name, directory: detail.directory }) }),
+                  h(TextButton, { label: '复制路径', title: '复制 SKILL.md 路径', onClick: () => copyText(skillManifest({ directory: detail.directory })) })))
             : null,
-          hiddenSkills.length > 0
-            ? h('section', { style: S.groupCard },
-                h('div', { style: S.groupHead },
-                  h('div', { style: S.groupTitle }, '已关闭'),
-                  h('div', { style: S.groupCount }, String(hiddenSkills.length))),
-                h('div', { role: 'list', style: S.groupList },
-                  hiddenSkills.map((skill, index) => h(SkillRow, {
-                    key: String((skill && skill.name) || index),
-                    skill,
-                    off: true,
-                    last: index === hiddenSkills.length - 1,
-                    busy: Boolean(busyName),
-                    onActivate: insert,
-                    onToggle: toggleHidden,
-                    onOpen: openSkillDir,
-                  }))))
+          menu
+            ? h(SkillMenu, {
+                at: { x: Math.max(8, menu.x), y: Math.max(8, menu.y) },
+                skill: menu.skill,
+                groups,
+                currentGroup: menu.skill ? groupOf(menu.skill.name) : '',
+                onAssign: (name, groupId) => setSkillField(name, { group: groupId }),
+                onNote: askNote,
+                onOpen: openSkillDir,
+                onDetail: openDetail,
+                onClose: () => setMenu(null),
+              })
             : null,
         ),
-        menu
-          ? h(SkillMenu, {
-              at: { x: Math.max(8, menu.x), y: Math.max(8, menu.y) },
-              skill: menu.skill,
-              groups,
-              currentGroup: menu.skill ? groupOf(menu.skill.name) : '',
-              onAssign: (name, groupId) => setSkillField(name, { group: groupId }),
-              onNote: askNote,
-              onOpen: openSkillDir,
-              onDetail: openDetail,
-              onClose: () => setMenu(null),
-            })
-          : null,
-        detail
-          ? h(DetailSheet, {
-              name: detail.name,
-              directory: detail.directory,
-              data: detail.data,
-              error: detail.error,
-              loading: detail.loading,
-              onClose: closeDetail,
-              onOpenDir: () => openSkillDir({ name: detail.name, directory: detail.directory }),
-              onCopyPath: () => copyText(skillManifest({ directory: detail.directory })),
-            })
-          : null,
       )
     }
 

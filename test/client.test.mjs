@@ -652,8 +652,9 @@ test('技能台分成「已启用」「已关闭」两段：关掉的技能仍�
     await harness.settle()
 
     const shown = harness.text()
-    assert.match(shown, /已启用 1/, '被启用的那段要有自己的标题与数量')
-    assert.match(shown, /已关闭 1/, '被关掉的那段也要有自己的标题与数量')
+    // 新骨架：段标题与计数是两个节点，文本拼接无空格。
+    assert.match(shown, /已启用\s*1/, '被启用的那段要有自己的标题与数量')
+    assert.match(shown, /已关闭\s*1/, '被关掉的那段也要有自己的标题与数量')
     assert.match(shown, /krea2-portrait-prompt/, '已启用的技能照常列出')
     assert.match(shown, /mohe-moss/, '被关掉的技能不能从面板上消失，要落在已关闭段')
     host.disposeAll()
@@ -697,7 +698,7 @@ test('点行内开关写的是「关掉」：POST 的 hidden 必须是 true（�
 
     // 回归：曾经只更新「已启用」那段，得手动刷新才看得到「已关闭」。
     const after = harness.text()
-    assert.match(after, /已关闭 1/, '关掉之后「已关闭」这一段要立刻出现，不该等刷新')
+    assert.match(after, /已关闭\s*1/, '关掉之后「已关闭」这一段要立刻出现，不该等刷新')
     assert.match(after, /krea2-portrait-prompt/, '关掉的技能仍留在面板上，只是换了段')
     host.disposeAll()
   } finally {
@@ -732,8 +733,9 @@ test('分组与备注只改面板：按分组分段渲染，备注挂在行下�
     await harness.settle()
 
     const shown = harness.text()
-    assert.match(shown, /反推 1/, '分组名要作为段落标题出现，后面跟组内数量')
-    assert.match(shown, /未分组 1/, '没归组的技能落在未分组段')
+    // 段标题与计数是两个节点，文本拼接无空格。
+    assert.match(shown, /反推\s*1/, '分组名要作为段落标题出现，后面跟组内数量')
+    assert.match(shown, /未分组\s*1/, '没归组的技能落在未分组段')
     assert.match(shown, /主力/, '备注显示在行下面')
     assert.doesNotMatch(shown, /※/, '备注前面不加前缀符号')
     host.disposeAll()
@@ -792,13 +794,13 @@ test('备注用行内输入保存：右键「备注…」出输入框，回车�
     assert.equal(posts.length, 1, '回车一次就写一次 /panel')
     assert.deepEqual(posts[0].skills[SKILL_ENTRY.name], { group: '', note: '主力 · 常用' })
     assert.match(harness.text(), /主力 · 常用/, '存完立刻显示在行下面')
-    // 刚保存的那一下：备注左侧竖线点亮成品牌色，700ms 后自己落回灰色。
+    // 刚保存的那一下：备注文字点亮成墨色，700ms 后自己落回淡墨（墨刻：颜色点亮，不加竖线）。
     const line = harness.match((node) => node.type === 'div'
       && node.props && node.props.style
       && String(harness.text(node)) === '主力 · 常用')[0]
     assert.ok(line, '备注要作为独立一行画出来')
-    assert.match(String(line.props.style.borderLeft), /brand-primary/, '保存后竖线要点亮一下')
-    assert.match(String(line.props.style.transition), /border-color/, '回落要有过渡，不硬切')
+    assert.match(String(line.props.style.color), /--gk-text/, '保存后备注要点亮一下（墨色而不是淡墨）')
+    assert.match(String(line.props.style.transition), /color/, '回落要有过渡，不硬切')
     host.disposeAll()
   } finally {
     dom.restore()
