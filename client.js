@@ -43,6 +43,8 @@ window.__ModuleLoader__.load({
      * left alone, which is the whole point of "关掉" rather than "删掉".
      */
     const HIDDEN_API = '/api/altria-prompt-deck/hidden'
+const SAVE_SKILL_API = '/api/altria-prompt-deck/save-skill'
+const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
     /** The settings page's slot id and label, shared by the registration below. */
     const SETTINGS_ID = 'altria-prompt-deck:settings'
     const SETTINGS_TITLE = '技能台'
@@ -202,6 +204,30 @@ window.__ModuleLoader__.load({
         const detail = payload.error && payload.error.message
           ? payload.error.message
           : '宿主没有接受这次开关（HTTP ' + status + '）'
+        throw new Error(detail)
+      }
+      return payload
+    }
+
+    /** POST /save-skill —— 写回 SKILL.md。拒绝与失败都抛错，由调用方亮原因。 */
+    async function postSaveSkill(name, content) {
+      const { payload, status } = await requestJson(SAVE_SKILL_API, { name, content })
+      if (payload.ok !== true) {
+        const detail = payload.error && payload.error.message
+          ? payload.error.message
+          : '保存没成功（HTTP ' + status + '）'
+        throw new Error(detail)
+      }
+      return payload
+    }
+
+    /** POST /copy-skill —— 复制技能目录，回新名字（<name>-copy…）。 */
+    async function postCopySkill(name) {
+      const { payload, status } = await requestJson(COPY_SKILL_API, { name })
+      if (payload.ok !== true) {
+        const detail = payload.error && payload.error.message
+          ? payload.error.message
+          : '复制没成功（HTTP ' + status + '）'
         throw new Error(detail)
       }
       return payload
@@ -568,6 +594,21 @@ window.__ModuleLoader__.load({
         fontSize: T.size.sm,
         lineHeight: 1.75,
         color: T.c.ink,
+      },
+      detailEditor: {
+        width: '100%',
+        boxSizing: 'border-box',
+        margin: '8px 0',
+        padding: '10px 12px',
+        border: T.hairStrong,
+        borderRadius: T.radius.sm,
+        background: T.c.canvas,
+        color: T.c.ink,
+        fontFamily: T.mono,
+        fontSize: T.size.xs,
+        lineHeight: 1.6,
+        resize: 'vertical',
+        outline: 'none',
       },
       detailActs: {
         display: 'flex',
@@ -1751,6 +1792,94 @@ window.__ModuleLoader__.load({
 
       const closeDetail = useCallback(() => setDetail(null), [])
 
+      /* ---------------- 详情条操作：编辑 SKILL.md / 复制技能 / 让 AI 优化 -------- */
+
+      /** 进编辑模式：把详情载荷里的 SKILL.md 全文放进草稿。 */
+      const startEdit = useCallback(() => {
+        setDetail((prev) => (prev && prev.data && !prev.data.truncated
+          ? Object.assign({}, prev, { editing: true, draft: String(prev.data.body || ''), saveError: '' })
+          : prev))
+      }, [])
+
+      const changeDraft = useCallback((value) => {
+        setDetail((prev) => (prev ? Object.assign({}, prev, { draft: String(value == null ? '' : value) }) : prev))
+      }, [])
+
+      const cancelEdit = useCallback(() => {
+        setDetail((prev) => (prev ? Object.assign({}, prev, { editing: false, draft: '', saveError: '' }) : prev))
+      }, [])
+
+      /** 保存草稿：写回后关编辑模式、刷新列表，让新描述立刻落进行里。 */
+      const commitEdit = useCallback(() => {
+        setDetail((prev) => {
+          if (!prev || !prev.editing) return prev
+          postSaveSkill(prev.name, String(prev.draft || ''))
+            .then(() => {
+              if (!alive.current) return
+              setDetail((current) => (current && current.name === prev.name
+                ? Object.assign({}, current, { editing: false, draft: '', saveError: '', loading: true })
+                : current))
+              // 写回成功后正文可能变了：重读详情 + 重扫列表。
+              fetchDetail(prev.name).then((payload) => {
+                if (!alive.current) return
+                setDetail((current) => (current && current.name === prev.name
+                  ? Object.assign({}, current, { loading: false, data: payload })
+                  : current))
+              })
+              load()
+              setFeedback({ tone: 'ok', message: '已保存「' + prev.name + '」的 SKILL.md' })
+            })
+            .catch((thrown) => {
+              if (!alive.current) return
+              setDetail((current) => (current && current.name === prev.name
+                ? Object.assign({}, current, { saveError: String((thrown && thrown.message) || thrown) })
+                : current))
+            })
+          return Object.assign({}, prev, { saving: true, saveError: '' })
+        })
+      }, [load])
+
+      /** 复制技能：成功后刷新列表并提示新名字。 */
+      const copySkill = useCallback(() => {
+        setDetail((prev) => {
+          if (!prev) return prev
+          postCopySkill(prev.name)
+            .then((result) => {
+              if (!alive.current) return
+              load()
+              setFeedback({ tone: 'ok', message: '已复制为「' + String((result && result.name) || prev.name + '-copy') + '」，刷新后的列表里能看到' })
+            })
+            .catch((thrown) => {
+              if (!alive.current) return
+              setFeedback({ tone: 'error', message: String((thrown && thrown.message) || thrown) })
+            })
+          return prev
+        })
+      }, [load])
+
+      /** 让 AI 优化：优化指令模板 + SKILL.md 全文插进输入框，回车即让 AI 改。 */
+      const askOptimize = useCallback(() => {
+        setDetail((prev) => {
+          if (!prev || !prev.data) return prev
+          const body = String(prev.data.body || '')
+          const prompt = [
+            '请优化 DSH 技能「' + prev.name + '」的 SKILL.md。',
+            '这是一份 DeepSeek Harness 技能文档：把 description 改写得更准确（说清这个技能做什么、什么时候用），',
+            '正文结构按「输入契约 → 流程步骤 → 输出要求」重排，保持 frontmatter 其余字段不动，',
+            '改完把整份 SKILL.md 内容给我。以下是当前全文：',
+            '',
+            body,
+          ].join('\n')
+          const via = insertIntoComposer(prompt)
+          if (via) {
+            setFeedback({ tone: 'ok', message: '优化请求已插进输入框，回车就发给 AI' })
+          } else {
+            setFeedback({ tone: 'warn', message: '输入框还没准备好：回到会话后再点一次「让 AI 优化」' })
+          }
+          return prev
+        })
+      }, [])
+
       // A notice is a receipt, not a permanent banner: let it fade.
       useEffect(() => {
         if (!feedback) return undefined
@@ -2040,11 +2169,47 @@ window.__ModuleLoader__.load({
                   ? h('div', { style: S.detailFull }, '正在读取 SKILL.md…')
                   : detail.error
                     ? h('div', { style: Object.assign({}, S.detailFull, { color: T.c.accent }) }, '读不到：' + String(detail.error))
-                    : h('div', { style: S.detailFull }, String((detail.data && detail.data.description) || '')),
-                h('div', { style: S.detailActs },
-                  h(TextButton, { label: '编辑', title: '在详情条里编辑 SKILL.md（下一票实现）', onClick: () => {} }),
-                  h(TextButton, { label: '打开目录', title: '在文件管理器里打开这个技能目录', onClick: () => openSkillDir({ name: detail.name, directory: detail.directory }) }),
-                  h(TextButton, { label: '复制路径', title: '复制 SKILL.md 路径', onClick: () => copyText(skillManifest({ directory: detail.directory })) })))
+                    : detail.editing
+                      ? h('div', null,
+                          h('textarea', {
+                            value: String(detail.draft || ''),
+                            'aria-label': 'SKILL.md 编辑',
+                            rows: 8,
+                            onChange: (event) => changeDraft(event && event.target && event.target.value),
+                            onKeyDown: (event) => {
+                              if (event && event.key === 'Escape') {
+                                if (typeof event.preventDefault === 'function') event.preventDefault()
+                                cancelEdit()
+                              }
+                            },
+                            style: S.detailEditor,
+                          }),
+                          detail.saveError
+                            ? h('div', { style: Object.assign({}, S.detailFull, { color: T.c.accent }) }, '保存没成功：' + String(detail.saveError))
+                            : null,
+                          h('div', { style: S.detailActs },
+                            h(TextButton, {
+                              label: detail.saving ? '保存中…' : '保存',
+                              title: '写回 SKILL.md（Esc 取消编辑）',
+                              disabled: Boolean(detail.saving),
+                              onClick: commitEdit,
+                            }),
+                            h(TextButton, { label: '取消', title: '放弃改动', disabled: Boolean(detail.saving), onClick: cancelEdit })))
+                      : h('div', null,
+                          h('div', { style: S.detailFull }, String((detail.data && detail.data.description) || '')),
+                          h('div', { style: S.detailActs },
+                            h(TextButton, {
+                              label: '编辑 SKILL.md',
+                              title: (detail.data && detail.data.truncated)
+                                ? '正文太长（超过详情接口上限），请直接改文件'
+                                : '在详情条里编辑并保存 SKILL.md',
+                              disabled: Boolean(detail.data && detail.data.truncated),
+                              onClick: startEdit,
+                            }),
+                            h(TextButton, { label: '复制技能', title: '整目录复制为 <名字>-copy 新技能', onClick: copySkill }),
+                            h(TextButton, { label: '让 AI 优化', title: '把 SKILL.md 全文包装成优化请求插进输入框', onClick: askOptimize }),
+                            h(TextButton, { label: '打开目录', title: '在文件管理器里打开这个技能目录', onClick: () => openSkillDir({ name: detail.name, directory: detail.directory }) }),
+                            h(TextButton, { label: '复制路径', title: '复制 SKILL.md 路径', onClick: () => copyText(skillManifest({ directory: detail.directory })) }))))
             : null,
           menu
             ? h(SkillMenu, {

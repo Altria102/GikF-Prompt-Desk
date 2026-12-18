@@ -974,3 +974,192 @@ test('用量文案：今天 N 次 / 昨天 / N 天前 · N 次 / 从未', async 
     dom.restore()
   }
 })
+
+test('详情条编辑 SKILL.md：textarea 展示全文，保存写回 save-skill 并刷新列表', async () => {
+  const dom = installDom()
+  try {
+    const client = await loadClient()
+    const posts = []
+    globalThis.window.fetch = async (url, init) => {
+      const target = String(url)
+      if (target.includes('/save-skill')) {
+        posts.push({ url: target, body: JSON.parse(String((init && init.body) || '{}')) })
+        return { status: 200, text: async () => JSON.stringify({ ok: true }) }
+      }
+      if (target.includes('/detail')) {
+        return { status: 200, text: async () => JSON.stringify({
+          ok: true, name: SKILL_ENTRY.name, description: 'Krea 2 人像提示词',
+          chars: 64, truncated: false, body: '---\nname: krea2-portrait-prompt\n---\n# 正文',
+        }) }
+      }
+      if (target.includes('/check')) {
+        return { status: 200, text: async () => JSON.stringify({ ok: true, name: SKILL_ENTRY.name, invocation: '/' + SKILL_ENTRY.name + '\n', description: SKILL_ENTRY.description, source: 'bundled', chars: 12 }) }
+      }
+      return { status: 200, text: async () => JSON.stringify(ONE_SKILL) }
+    }
+    const host = makeHost()
+    client.apply(host.ctx)
+
+    const pane = host.slot('sidebar.right.pane.tab', 'altria-prompt-deck:tab')
+    const harness = harnessFor()
+    harness.mount(pane.renderer, { sid: 'session-1' })
+    await harness.settle()
+
+    // 右键行 → 查看详情
+    const row = harness.match((node) => node.props && node.props.role === 'listitem')[0]
+    assert.ok(row, '技能行要在')
+    row.props.onContextMenu({ preventDefault() {}, nativeEvent: { clientX: 12, clientY: 12 } })
+    await harness.settle()
+    await harness.click('查看详情')
+    await harness.settle()
+    assert.match(harness.text(), /Krea 2 人像提示词/, '详情条展示 description')
+
+    // 进编辑模式：textarea 显示全文
+    await harness.click('编辑 SKILL.md')
+    await harness.settle()
+    let editor = harness.match((node) => node.type === 'textarea' && node.props['aria-label'] === 'SKILL.md 编辑')[0]
+    assert.ok(editor, '编辑模式给 textarea，不是弹窗')
+    assert.match(String(editor.props.value), /# 正文/, '草稿就是 SKILL.md 全文')
+
+    // 改草稿 → 保存 → POST /save-skill 带全文
+    editor.props.onChange({ target: { value: '---\nname: krea2-portrait-prompt\n---\n# 改好的正文' } })
+    await harness.settle()
+    await harness.click('保存')
+    await harness.settle()
+    assert.equal(posts.length, 1, '保存写一次 save-skill')
+    assert.equal(posts[0].body.name, SKILL_ENTRY.name)
+    assert.match(posts[0].body.content, /改好的正文/, '写回的是编辑后的全文')
+    assert.match(harness.text(), /已保存/, '保存成功有回执')
+    assert.equal(harness.match((node) => node.type === 'textarea').length, 0, '保存后退出编辑模式')
+    host.disposeAll()
+  } finally {
+    dom.restore()
+  }
+})
+
+test('详情条编辑保存失败：亮出宿主给的原因，不退出编辑模式', async () => {
+  const dom = installDom()
+  try {
+    const client = await loadClient()
+    globalThis.window.fetch = async (url) => {
+      const target = String(url)
+      if (target.includes('/save-skill')) {
+        return { status: 400, text: async () => JSON.stringify({ ok: false, error: { code: 'bad-content', message: '内容缺 frontmatter' } }) }
+      }
+      if (target.includes('/detail')) {
+        return { status: 200, text: async () => JSON.stringify({ ok: true, name: SKILL_ENTRY.name, description: 'D', chars: 10, truncated: false, body: '---\nname: x\n---\nY' }) }
+      }
+      if (target.includes('/check')) {
+        return { status: 200, text: async () => JSON.stringify({ ok: true, name: SKILL_ENTRY.name, invocation: '/' + SKILL_ENTRY.name + '\n', description: SKILL_ENTRY.description, source: 'bundled', chars: 12 }) }
+      }
+      return { status: 200, text: async () => JSON.stringify(ONE_SKILL) }
+    }
+    const host = makeHost()
+    client.apply(host.ctx)
+    const pane = host.slot('sidebar.right.pane.tab', 'altria-prompt-deck:tab')
+    const harness = harnessFor()
+    harness.mount(pane.renderer, { sid: 'session-1' })
+    await harness.settle()
+    const row = harness.match((node) => node.props && node.props.role === 'listitem')[0]
+    row.props.onContextMenu({ preventDefault() {}, nativeEvent: { clientX: 12, clientY: 12 } })
+    await harness.settle()
+    await harness.click('查看详情')
+    await harness.settle()
+    await harness.click('编辑 SKILL.md')
+    await harness.settle()
+    await harness.click('保存')
+    await harness.settle()
+    assert.match(harness.text(), /内容缺 frontmatter/, '宿主拒绝的原因要亮出来')
+    const stillEditing = harness.match((node) => node.type === 'textarea')[0]
+    assert.ok(stillEditing, '失败后留在编辑模式，草稿不丢')
+    host.disposeAll()
+  } finally {
+    dom.restore()
+  }
+})
+
+test('复制技能：POST copy-skill，回执带新名字并刷新列表', async () => {
+  const dom = installDom()
+  try {
+    const client = await loadClient()
+    const posts = []
+    globalThis.window.fetch = async (url, init) => {
+      const target = String(url)
+      if (target.includes('/copy-skill')) {
+        posts.push(JSON.parse(String((init && init.body) || '{}')))
+        return { status: 200, text: async () => JSON.stringify({ ok: true, name: SKILL_ENTRY.name + '-copy' }) }
+      }
+      if (target.includes('/detail')) {
+        return { status: 200, text: async () => JSON.stringify({ ok: true, name: SKILL_ENTRY.name, description: 'D', chars: 10, truncated: false, body: 'X' }) }
+      }
+      if (target.includes('/check')) {
+        return { status: 200, text: async () => JSON.stringify({ ok: true, name: SKILL_ENTRY.name, invocation: '/' + SKILL_ENTRY.name + '\n', description: SKILL_ENTRY.description, source: 'bundled', chars: 12 }) }
+      }
+      return { status: 200, text: async () => JSON.stringify(ONE_SKILL) }
+    }
+    const host = makeHost()
+    client.apply(host.ctx)
+    const pane = host.slot('sidebar.right.pane.tab', 'altria-prompt-deck:tab')
+    const harness = harnessFor()
+    harness.mount(pane.renderer, { sid: 'session-1' })
+    await harness.settle()
+    const row = harness.match((node) => node.props && node.props.role === 'listitem')[0]
+    row.props.onContextMenu({ preventDefault() {}, nativeEvent: { clientX: 12, clientY: 12 } })
+    await harness.settle()
+    await harness.click('查看详情')
+    await harness.settle()
+    await harness.click('复制技能')
+    await harness.settle()
+    assert.equal(posts.length, 1)
+    assert.equal(posts[0].name, SKILL_ENTRY.name)
+    assert.match(harness.text(), /已复制为/, '回执带新名字')
+    host.disposeAll()
+  } finally {
+    dom.restore()
+  }
+})
+
+test('让 AI 优化：优化请求（说明 + 技能名 + 全文）写进输入框草稿', async () => {
+  const dom = installDom()
+  try {
+    const client = await loadClient()
+    const drafts = []
+    globalThis.window.fetch = async (url) => {
+      const target = String(url)
+      if (target.includes('/detail')) {
+        return { status: 200, text: async () => JSON.stringify({ ok: true, name: SKILL_ENTRY.name, description: 'D', chars: 10, truncated: false, body: 'SKILL-FULL-TEXT' }) }
+      }
+      if (target.includes('/check')) {
+        return { status: 200, text: async () => JSON.stringify({ ok: true, name: SKILL_ENTRY.name, invocation: '/' + SKILL_ENTRY.name + '\n', description: SKILL_ENTRY.description, source: 'bundled', chars: 12 }) }
+      }
+      return { status: 200, text: async () => JSON.stringify(ONE_SKILL) }
+    }
+    const host = makeHost()
+    client.apply(host.ctx)
+    // 挂上 composer 桥：setDraft 收到的文本就是插进输入框的内容。
+    const bridge = host.slot('conversation.input.left', 'altria-prompt-deck:composer-bridge')
+    const harnessA = harnessFor()
+    harnessA.mount(bridge.renderer, { inputActions: { setDraft: (text) => drafts.push(String(text)) }, sessionId: 'session-1' })
+    await harnessA.settle()
+
+    const pane = host.slot('sidebar.right.pane.tab', 'altria-prompt-deck:tab')
+    const harness = harnessFor()
+    harness.mount(pane.renderer, { sid: 'session-1' })
+    await harness.settle()
+    const row = harness.match((node) => node.props && node.props.role === 'listitem')[0]
+    row.props.onContextMenu({ preventDefault() {}, nativeEvent: { clientX: 12, clientY: 12 } })
+    await harness.settle()
+    await harness.click('查看详情')
+    await harness.settle()
+    await harness.click('让 AI 优化')
+    await harness.settle()
+
+    assert.equal(drafts.length, 1, '优化请求写一次输入框')
+    assert.match(drafts[0], /krea2-portrait-prompt/, '请求里带技能名')
+    assert.match(drafts[0], /SKILL-FULL-TEXT/, '请求里带 SKILL.md 全文')
+    assert.match(drafts[0], /优化/, '是优化请求不是裸正文')
+    host.disposeAll()
+  } finally {
+    dom.restore()
+  }
+})
