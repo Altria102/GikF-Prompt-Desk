@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280">
+<meta name="dsh-design" content="dshplugin 1280x800">
+<title>画图技能台 · GikF-Prompt-Desk</title>
+<link rel="stylesheet" href="dsh-shell.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<!-- 外框（DSH 插件 · 右侧栏面板）：只改 data-slot 里面，别动外框的结构、文字和 dsh-shell.css -->
+</head>
+<body>
+<div class="dsh-app" data-frame="dsh/panel">
+  <aside class="dsh-side">
+    <div class="dsh-brand"><div class="dsh-logo">deepseek<span class="dsh-logo-tag">HARNESS</span></div><div class="dsh-iconbtn"><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></div></div>
+    <div class="dsh-new"><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>新会话</div>
+    <nav class="dsh-nav">
+      <div class="dsh-row"><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l3 3-3 3-3-3zM18.5 9l3 3-3 3-3-3zM5.5 9l3 3-3 3-3-3zM12 15.5l3 3-3 3-3-3z"/></svg>插件</div>
+      <div class="dsh-row"><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>自动化任务</div>
+      <div class="dsh-row"><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="3"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg>更多</div>
+    </nav>
+    <div class="dsh-sec">工作区<div class="dsh-sec-acts"><div class="dsh-iconbtn"><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></div><div class="dsh-iconbtn"><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h10M18 8h2M4 16h2M10 16h10"/><circle cx="16" cy="8" r="2"/><circle cx="8" cy="16" r="2"/></svg></div><div class="dsh-iconbtn"><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/></svg></div></div></div>
+    <div class="dsh-row"><span class="dsh-folder"><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>我的项目</div>
+    <div class="dsh-sess on">整理会议记录<span class="dsh-time">2 小时</span></div>
+    <div class="dsh-sess">新会话</div>
+    <div class="dsh-acct"><div class="dsh-avatar">我</div>我的账号</div>
+  </aside>
+  <main class="dsh-main">
+    <header class="dsh-head">
+      <div class="dsh-crumbs">整理会议记录<span class="dsh-mode">标准模式<svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span></div>
+      <div class="dsh-utils"><div class="dsh-iconbtn on"><span data-slot="button-icon"><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/></svg></span></div><div class="dsh-split"><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/></svg><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div><div class="dsh-iconbtn"><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></div></div>
+      <div class="dsh-iconbtn dsh-corner"><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg></div>
+      <div class="dsh-tabs" role="tablist"><div class="dsh-tab on">对话</div><div class="dsh-tab">轨迹</div></div>
+    </header>
+    <div class="dsh-chat">
+      <div class="dsh-msg-me">帮我把这周的会议记录整理成一页</div>
+      <div class="dsh-msg-ai"><p>好的，我先读一下会议记录，再按议题归类。</p><p>整理好了，放在「会议纪要.md」。</p></div>
+    </div>
+    <div class="dsh-composer">
+      <div class="dsh-ph">描述你想要构建的内容，/ 调用指令，@ 文件或对话</div>
+      <div class="dsh-cbar"><div class="dsh-cl"><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="dsh-mode"><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg>工作区内修改<svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span></div><div class="dsh-cr">DeepSeek V4.1 Flash<div class="dsh-send"><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></div></div></div>
+    </div>
+  </main>
+  <aside class="dsh-right">
+    <div class="dsh-rtabs"><div class="dsh-rtab"><svg class="dsh-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/></svg>开始</div><div class="dsh-rtab on"><span data-slot="panel-title">我的插件</span></div></div>
+    <div data-slot="main">
+  <style>
+
+  /* 画图技能台 · 墨刻 Inkwell：两栏骨架（左分组导航 + 右技能列表） */
+  [data-slot="main"] .deck { display: flex; height: 100%; min-height: 0; background: var(--color-bg); color: var(--color-text); font: var(--weight-regular) var(--text-md)/var(--leading-normal) var(--font-sans); }
+  [data-slot="main"] .deck-nav { flex: 0 0 140px; display: flex; flex-direction: column; min-height: 0; border-right: var(--rule-thin) solid var(--color-line); background: var(--color-surface); }
+  [data-slot="main"] .deck-main { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--color-bg); }
+  [data-slot="main"] .nav-head { flex: 0 0 auto; padding: var(--space-4) var(--space-3) var(--space-2); border-bottom: var(--rule-thick) solid var(--color-rule); margin-bottom: var(--space-2); }
+  [data-slot="main"] .nav-title { font: var(--weight-semibold) var(--text-md)/var(--leading-tight) var(--font-serif); letter-spacing: 0.02em; color: var(--color-text); }
+  [data-slot="main"] .nav-sub { margin-top: 2px; font-size: var(--text-xs); color: var(--color-muted); font-variant-numeric: var(--numeric); }
+  [data-slot="main"] .nav-groups { flex: 1 1 auto; overflow-y: auto; padding: var(--space-1) var(--space-2) var(--space-2); min-height: 0; }
+  [data-slot="main"] .nav-foot { flex: 0 0 auto; padding: var(--space-2); border-top: var(--rule-thin) solid var(--color-line); }
+  [data-slot="main"] .main-head { flex: 0 0 auto; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: var(--rule-thin) solid var(--color-line); background: var(--color-bg); }
+  [data-slot="main"] .main-head .search { flex: 1 1 auto; }
+  [data-slot="main"] .skill-list { flex: 1 1 auto; overflow-y: auto; padding: var(--space-3) var(--space-4) var(--space-4); min-height: 0; display: grid; gap: var(--space-3); align-content: start; }
+  [data-slot="main"] .row { box-sizing: border-box; display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) 0; border: 0; border-bottom: var(--rule-thin) solid var(--color-line); border-radius: 0; background: transparent; cursor: pointer; transition: background .15s ease; }
+  [data-slot="main"] .row:hover { background: var(--color-primary-soft); }
+  [data-slot="main"] .row.on { box-shadow: none; border-bottom-color: var(--color-rule); }
+  [data-slot="main"] .row.on .row-name { text-decoration: underline; text-decoration-color: var(--color-accent); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+  [data-slot="main"] .row-body { flex: 1 1 auto; min-width: 0; }
+  [data-slot="main"] .row-top { display: flex; align-items: center; gap: var(--space-2); }
+  [data-slot="main"] .row-name { font: var(--weight-semibold) var(--text-md)/var(--leading-snug) var(--font-serif); color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  [data-slot="main"] .row-off .row-name { color: var(--color-muted); }
+  [data-slot="main"] .row-desc { margin-top: 3px; font-size: var(--text-sm); line-height: 1.65; color: var(--color-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  [data-slot="main"] .row-note { margin-top: var(--space-1); padding-left: var(--space-2); border-left: 2px solid var(--color-accent); font: var(--weight-regular) var(--text-xs)/var(--leading-snug) var(--font-kai); color: var(--color-text); }
+  [data-slot="main"] .row-side { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); }
+  [data-slot="main"] .row-usage { font-size: var(--text-xs); color: var(--color-muted); font-variant-numeric: var(--numeric); }
+  [data-slot="main"] .row-acts { display: none; gap: var(--space-1); margin-top: var(--space-2); flex-wrap: wrap; }
+  [data-slot="main"] .row.on .row-acts, [data-slot="main"] .row:hover .row-acts { display: flex; }
+  [data-slot="main"] .act svg { width: 13px; height: 13px; }
+  [data-slot="main"] .badge-dim { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--color-warning-fill); }
+  [data-slot="main"] .detail-bar { flex: 0 0 auto; border-top: var(--rule-thick) solid var(--color-rule); background: var(--color-surface); padding: var(--space-3) var(--space-4); max-height: 210px; overflow-y: auto; }
+  [data-slot="main"] .detail-head { display: flex; align-items: center; gap: var(--space-2); }
+  [data-slot="main"] .detail-title { flex: 1 1 auto; font: var(--weight-bold) var(--text-lg)/var(--leading-tight) var(--font-serif); color: var(--color-text); }
+  [data-slot="main"] .detail-full { margin: var(--space-2) 0 var(--space-3); font: var(--weight-regular) var(--text-md)/1.75 var(--font-serif); color: var(--color-text); }
+  [data-slot="main"] .detail-acts { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+  [data-slot="main"] ::-webkit-scrollbar { width: 8px; }
+  [data-slot="main"] ::-webkit-scrollbar-thumb { background: var(--color-line); border-radius: 0; }
+  [data-slot="main"] ::-webkit-scrollbar-thumb:hover { background: var(--color-line-strong); }
+  /* toc 扩展：技能分组用墨刻 .toc 骨架，计数右对齐 */
+  [data-slot="main"] .toc { font-size: var(--text-sm); }
+  [data-slot="main"] .toc ol { border-left: 0; }
+  [data-slot="main"] .toc a.toc-row { display: flex; align-items: center; gap: var(--space-2); margin-left: 0; padding: 6px 10px; border-left: 2px solid transparent; border-radius: 2px; }
+  [data-slot="main"] .toc a.toc-row:hover { background: var(--color-primary-soft); }
+  [data-slot="main"] .toc a.toc-row[aria-current="true"] { background: var(--color-primary-soft); border-left-color: var(--color-accent); }
+  [data-slot="main"] .toc .toc-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  [data-slot="main"] .toc .toc-count { flex: 0 0 auto; color: var(--color-muted); }
+  [data-slot="main"] .toc a.toc-row[aria-current="true"] .toc-count { color: var(--color-text); font-weight: var(--weight-semibold); }
+  [data-slot="main"] .toc-foot-btn { width: 100%; justify-content: flex-start; margin-bottom: var(--space-1); }
+  </style>
+  <div class="deck">
+
+    <div class="deck-nav">
+      <div class="nav-head">
+        <div class="nav-title">画图技能台</div>
+        <div class="nav-sub">30 个技能 · 12 组</div>
+      </div>
+      <nav class="nav-groups toc" aria-label="技能分组">
+        <ol>
+          <li><a href="#" aria-current="true" class="toc-row"><span class="toc-name">全部</span><span class="num toc-count">30</span></a></li>
+          <li><a href="#" class="toc-row"><span class="toc-name">御三家</span><span class="num toc-count">3</span></a></li>
+          <li><a href="#" class="toc-row"><span class="toc-name">反推</span><span class="num toc-count">3</span></a></li>
+          <li><a href="#" class="toc-row"><span class="toc-name">词库</span><span class="num toc-count">2</span></a></li>
+          <li><a href="#" class="toc-row"><span class="toc-name">模板集</span><span class="num toc-count">2</span></a></li>
+          <li><a href="#" class="toc-row"><span class="toc-name">梨花sama</span><span class="num toc-count">5</span></a></li>
+          <li><a href="#" class="toc-row"><span class="toc-name">喵呜大人</span><span class="num toc-count">3</span></a></li>
+          <li><a href="#" class="toc-row"><span class="toc-name">人像写真</span><span class="num toc-count">1</span></a></li>
+          <li><a href="#" class="toc-row"><span class="toc-name">二次元</span><span class="num toc-count">1</span></a></li>
+          <li><a href="#" class="toc-row"><span class="toc-name">私房写真</span><span class="num toc-count">2</span></a></li>
+          <li><a href="#" class="toc-row"><span class="toc-name">角色设定</span><span class="num toc-count">1</span></a></li>
+          <li><a href="#" class="toc-row"><span class="toc-name">美学模板</span><span class="num toc-count">2</span></a></li>
+          <li><a href="#" class="toc-row"><span class="toc-name">风格美学</span><span class="num toc-count">3</span></a></li>
+        </ol>
+      </nav>
+      <div class="nav-foot">
+        <button class="btn btn-ghost btn-sm toc-foot-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="width:13px;height:13px"><path d="M12 5v14M5 12h14"/></svg>新分组</button>
+        <button class="btn btn-ghost btn-sm toc-foot-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="width:13px;height:13px"><path d="M8 12h8M8 8h8M8 16h5"/><circle cx="6" cy="12" r="1"/></svg>技能搭配</button>
+        <button class="btn btn-ghost btn-sm toc-foot-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="width:13px;height:13px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>数据目录</button>
+      </div>
+    </div>
+
+    <div class="deck-main">
+      <div class="main-head">
+        <div class="input-wrap search">
+          <svg style="width:14px;height:14px;flex:none;color:var(--color-muted)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+          <input class="input input-sm" type="text" placeholder="搜名字、描述或备注…" style="border:none;background:transparent;padding:0;box-shadow:none;height:auto">
+          <span class="kbd">/</span>
+        </div>
+        <button class="btn btn-secondary btn-sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>最近用</button>
+        <button class="btn btn-icon btn-secondary btn-sm" aria-label="刷新列表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg></button>
+      </div>
+
+      <div class="skill-list">
+        <div class="row on">
+          <div class="row-body">
+            <div class="row-top"><span class="row-name">k2-prompt-engine</span></div>
+            <div class="row-desc">K2 纯 SFW 提示词引擎：按需求路由到二次元自然语言插画、二次元壁纸与平面视觉设计、人像摄影…</div>
+            <div class="row-note">日常二次元主力，NSFW 用另一个</div>
+            <div class="row-acts">
+              <button class="btn btn-sm">＋插入指令</button>
+              <button class="btn btn-secondary btn-sm">编辑</button>
+              <button class="btn btn-secondary btn-sm">目录</button>
+              <button class="btn btn-secondary btn-sm">复制技能</button>
+            </div>
+          </div>
+          <div class="row-side">
+            <label class="switch"><input type="checkbox" checked aria-label="开关"></label>
+            <span class="row-usage">今天 3 次</span>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="row-body">
+            <div class="row-top"><span class="row-name">krea2-portrait-prompt</span></div>
+            <div class="row-desc">Krea 2 人像与多角色场景的英文提示词撰写，按「以角色为建构核心」的万词人像写法出词…</div>
+          </div>
+          <div class="row-side">
+            <label class="switch"><input type="checkbox" checked aria-label="开关"></label>
+            <span class="row-usage">昨天 1 次</span>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="row-body">
+            <div class="row-top"><span class="row-name">figure-reverse-curve-v2</span><span class="badge-dim" title="description 太短，AI 不好选它，点编辑补全"></span></div>
+            <div class="row-desc">图片反推·精细人物曲线版 V2…</div>
+          </div>
+          <div class="row-side">
+            <label class="switch"><input type="checkbox" checked aria-label="开关"></label>
+            <span class="row-usage">3 天前</span>
+          </div>
+        </div>
+
+        <div class="row row-off">
+          <div class="row-body">
+            <div class="row-top"><span class="row-name">moss-prompt-engine-nsfw</span></div>
+            <div class="row-desc">MOSS-Image 独立成人向提示词引擎…</div>
+          </div>
+          <div class="row-side">
+            <label class="switch"><input type="checkbox" aria-label="开关"></label>
+            <span class="row-usage">没用过</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="detail-bar">
+        <div class="detail-head">
+          <span class="detail-title">k2-prompt-engine</span>
+          <button class="btn btn-icon btn-ghost btn-sm" aria-label="关闭详情"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+        <div class="detail-full">K2 纯 SFW 提示词引擎：按需求路由到二次元自然语言插画、二次元壁纸与平面视觉设计、人像摄影基础版、人像摄影反差特化版，或仙宫专用场景引擎，供 Krea 2/K2 系图像模型与 KREA2 CC 等工作流使用。当用户要求用 K2/Krea2 规则编写或改写提示词，或需要为对应 K2 工作流配提示词时使用；不处理露点、下体暴露或明确性行为。</div>
+        <div class="detail-acts">
+          <button class="btn btn-sm">插入指令</button>
+          <button class="btn btn-secondary btn-sm">编辑 SKILL.md</button>
+          <button class="btn btn-secondary btn-sm">让 AI 优化这个技能</button>
+          <button class="btn btn-secondary btn-sm">打开目录</button>
+          <button class="btn btn-secondary btn-sm">复制路径</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+  </aside>
+</div>
+</body>
+</html>

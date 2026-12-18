@@ -1,0 +1,20 @@
+{
+  "screens": {
+    "panel.html": {
+      "original": {
+        "kind": "dshplugin",
+        "size": "1280x800"
+      }
+    },
+    "pairing.html": {
+      "original": {
+        "kind": "dshplugin",
+        "size": "1280x800"
+      }
+    }
+  },
+  "devices": [
+    "1280x800"
+  ],
+  "format": "dsh-design-studio/page-settings@1"
+}
