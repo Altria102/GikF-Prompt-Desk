@@ -4,7 +4,7 @@
 
 **Blocked by:** 03-save-copy-routes, 04-panel-skeleton
 
-**Status:** ready-for-agent
+**Status:** done-code（agent 完成；「让 AI 优化」的 composer 桥在真机以 setDraft 写入，验收待 ZF）
 
 - [ ] 编辑模式：详情条内 textarea 显示 SKILL.md 全文；「保存」调 save-skill 路由写回，成功提示 + 列表描述即时刷新；Esc 取消；保存失败亮原因
 - [ ] 复制技能：调 copy-skill 路由；成功后列表刷新并定位到新技能行（`<name>-copy`）；提示已复制

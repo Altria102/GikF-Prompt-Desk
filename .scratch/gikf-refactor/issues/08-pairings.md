@@ -4,7 +4,7 @@
 
 **Blocked by:** 02-state-usage, 04-panel-skeleton
 
-**Status:** ready-for-agent
+**Status:** done-code（agent 完成；唯一遗留：AI 为现网 30 技能补 frontmatter role 的一次性迁移，需 ZF 点头后执行）
 
 - [ ] SKILL.md frontmatter 新增可选字段 `role`（一句话说明技能在工作流中的角色，6–12 字）；解析进 deck 的条目载荷（`entry.role`，缺失为空串）；AI 一次性为现网 30 个技能补全 role 并写回（此为一次性数据迁移，完成后逐个核验）
 - [ ] state.json 新增 `pairings: [{ id, name, members: [{ name, note }] }]`；note 空 = 显示 frontmatter role，有值 = 覆盖

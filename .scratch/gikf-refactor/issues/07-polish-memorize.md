@@ -4,7 +4,7 @@
 
 **Blocked by:** 05-search-usage, 06-detail-actions, 08-pairings
 
-**Status:** ready-for-agent
+**Status:** done-code（agent 完成；descShort 黄点 + ui 记忆 + 设置页提示已落地；全链路真机手动验收与 git 推 main 待 ZF）
 
 - [ ] list/overview 对 description <20 字的技能标 `descShort: true`；行名旁黄点（--color-warning-fill），title 说明原因
 - [ ] panel state 增存 `ui: { activeGroup, sortMode }`；面板打开时恢复上次选中分组与排序态

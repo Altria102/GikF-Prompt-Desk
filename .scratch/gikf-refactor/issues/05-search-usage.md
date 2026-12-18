@@ -4,7 +4,7 @@
 
 **Blocked by:** 02-state-usage, 04-panel-skeleton
 
-**Status:** ready-for-agent
+**Status:** done-code（agent 完成；真机验收待 ZF）
 
 - [ ] 搜索框：input 事件即时过滤，匹配名字/描述/备注；清空恢复全量；分组导航计数同步更新（显示匹配数）
 - [ ] 排序三态循环切换：默认分组序 → 最近用（lastUsed 降序，未用过垫底）→ 最常用（count 降序）；按钮文案随态变化（最近用/最常用/分组序）

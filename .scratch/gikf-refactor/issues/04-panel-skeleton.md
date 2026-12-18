@@ -4,7 +4,7 @@
 
 **Blocked by:** 01-remove-seed-mechanism
 
-**Status:** ready-for-agent
+**Status:** done-code（agent 完成；真机点检清单待 ZF 刷新面板逐项确认）
 
 - [ ] deck-nav：分组列表 .toc 结构，点组切换右栏列表；「新分组」「数据目录」入口在位（新分组打开管理面板，数据目录调 open-dir）
 - [ ] deck-main 工具条：搜索框（.input-wrap + .kbd 提示）/「最近用」排序按钮/刷新按钮；此票内排序按钮可先只切最近插入顺序或占位，真正排序在 05
