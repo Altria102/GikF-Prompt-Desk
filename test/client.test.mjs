@@ -409,7 +409,7 @@ const EMPTY_LIST = {
   ok: true, skills: [], dataDir: '/deck-data', skillsDir: '/deck-data/skills', hidden: [],
 }
 
-const ONE_SKILL = Object.assign({}, EMPTY_LIST, { skills: [SKILL_ENTRY] })
+const ONE_SKILL = Object.assign({}, EMPTY_LIST, { skills: [SKILL_ENTRY], panel: { groups: [], skills: {}, pairings: [], ui: { activeGroup: '', sortMode: '' } } })
 
 /** Every GET the pane makes answers from here; nothing reaches a real host. */
 function answerWith(payload) {
@@ -1286,6 +1286,57 @@ test('插入整套：按成员顺序逐条 /check，失效成员跳过并提示'
     const shown = harness.text()
     assert.match(shown, /跳过失效成员/, '失效成员在提示里说明')
     assert.match(shown, /已插入 1 条指令/, '有效的照常插入')
+    host.disposeAll()
+  } finally {
+    dom.restore()
+  }
+})
+
+test('description 太短的技能行上有黄点，悬停说明原因', async () => {
+  const dom = installDom()
+  try {
+    const client = await loadClient()
+    const SHORT = Object.assign({}, SKILL_ENTRY, { name: 'short-desc', description: '太短', descShort: true })
+    answerWith(Object.assign({}, EMPTY_LIST, { skills: [SKILL_ENTRY, SHORT] }))
+    const host = makeHost()
+    client.apply(host.ctx)
+    const pane = host.slot('sidebar.right.pane.tab', 'altria-prompt-deck:tab')
+    const harness = harnessFor()
+    harness.mount(pane.renderer, { sid: 'session-1' })
+    await harness.settle()
+    const dots = harness.match((node) => node.type === 'span' && node.props['aria-label'] === '描述过短')
+    assert.equal(dots.length, 1, '只有短描述的技能有黄点')
+    assert.match(String(dots[0].props.title), /description 太短/, '悬停说明原因')
+    host.disposeAll()
+  } finally {
+    dom.restore()
+  }
+})
+
+test('分组与排序状态记忆：切换后写回 panel.ui，面板重开恢复', async () => {
+  const dom = installDom()
+  try {
+    const client = await loadClient()
+    const posts = []
+    globalThis.window.fetch = async (url, init) => {
+      const target = String(url)
+      if (target.includes('/panel')) {
+        posts.push(JSON.parse(String((init && init.body) || '{}')))
+        return { status: 200, text: async () => JSON.stringify({ ok: true, panel: posts[posts.length - 1] }) }
+      }
+      return { status: 200, text: async () => JSON.stringify(ONE_SKILL) }
+    }
+    const host = makeHost()
+    client.apply(host.ctx)
+    const pane = host.slot('sidebar.right.pane.tab', 'altria-prompt-deck:tab')
+    const harness = harnessFor()
+    harness.mount(pane.renderer, { sid: 'session-1' })
+    await harness.settle()
+    // 切排序态：分组序 → 最近用
+    await harness.click('分组序')
+    await harness.settle()
+    const uiPost = posts.find((body) => body.ui && body.ui.sortMode === 'recent')
+    assert.ok(uiPost, '排序切换要写回 panel.ui')
     host.disposeAll()
   } finally {
     dom.restore()

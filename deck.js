@@ -214,7 +214,13 @@ export function createDeck(options = {}) {
           .map((member) => ({ name: member.name, note: typeof member.note === 'string' ? member.note : '' })),
       }))
       .filter((pairing) => pairing.id.length > 0)
-    return { groups, skills, pairings }
+    // UI 记忆：上次选中的分组与排序态，面板打开时恢复（T7）。
+    const uiRaw = value.ui && typeof value.ui === 'object' && !Array.isArray(value.ui) ? value.ui : {}
+    const ui = {
+      activeGroup: typeof uiRaw.activeGroup === 'string' ? uiRaw.activeGroup : '',
+      sortMode: ['group', 'recent', 'often'].includes(uiRaw.sortMode) ? uiRaw.sortMode : '',
+    }
+    return { groups, skills, pairings, ui }
   }
 
   async function panel() {
@@ -416,6 +422,9 @@ export function createDeck(options = {}) {
       order: skill.order,
       ...(skill.whenToUse ? { whenToUse: skill.whenToUse } : {}),
       ...(skill.role ? { role: skill.role } : {}),
+      // T7：description 太短（<20 字）标出来——AI 按描述选技能，一行半句话
+      // 选不中它。黄点只在列表上提醒，不影响注册。
+      descShort: String(skill.description || '').length < 20,
       locator: { path: skill.path, directory: skill.directory },
       resourceBase: { kind: 'directory', path: skill.directory },
       path: skill.path,

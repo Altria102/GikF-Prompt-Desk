@@ -242,6 +242,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
         groups: (panel && panel.groups) || [],
         skills: (panel && panel.skills) || {},
         pairings: (panel && panel.pairings) || [],
+        ui: (panel && panel.ui) || {},
       })
       if (payload.ok !== true) {
         const detail = payload.error && payload.error.message
@@ -1163,7 +1164,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
      * control later — swallows its own clicks first, so the two never fight.
      */
     function SkillRow({
-      skill, last, busy, off, note, hit, noteFresh, usage,
+      skill, last, busy, off, note, hit, noteFresh, usage, descShort,
       editingNote, noteDraft, onNoteChange, onNoteCommit, onNoteCancel,
       onActivate, onToggle, onOpen, onMenu,
     }) {
@@ -1248,6 +1249,21 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
               fontFamily: 'inherit',
             }),
           }, name),
+          // 黄点：description 太短，AI 按描述选技能时选不中它。悬停说明原因。
+          descShort
+            ? h('span', {
+                'data-deck-no-insert': '',
+                title: 'description 太短（少于 20 字），AI 不好选它——点「编辑 SKILL.md」补全',
+                'aria-label': '描述过短',
+                style: {
+                  flex: '0 0 auto',
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  background: 'var(--gk-warning-fill, #D09A1E)',
+                },
+              })
+            : null,
           // 用量：今天 N 次 / 昨天 / N 天前 / 从未。淡墨小字，数字等宽，不抢名字。
           usage
             ? h('span', {
@@ -2242,6 +2258,33 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
           ? buckets.filter((bucket) => bucket.id === '')
           : buckets.filter((bucket) => bucket.id === activeGroupId)
 
+      // T7：上次选中的分组与排序态，从 panel state 恢复一次（面板打开时）。
+      const uiRestored = useRef(false)
+      useEffect(() => {
+        if (typeof process !== 'undefined' && process.env && process.env.DECK_TRACE) console.log('TRACE restore-effect ran', { hasPanel: !!(payload && payload.panel) })
+        if (uiRestored.current || !payload || !payload.panel) return
+        const ui = payload.panel.ui || {}
+        if (ui.activeGroup) {
+          setActiveGroupId(ui.activeGroup)
+          setActivePairing(ui.activeGroup.startsWith('p') ? ui.activeGroup : '')
+        }
+        if (ui.sortMode) setSortMode(ui.sortMode)
+        // 第一次拿到 panel 就算恢复完成：没有记忆也从这一刻开始记录变化。
+        uiRestored.current = true
+      }, [payload])
+
+      // T7：分组/排序变化时写回 panel state（防抖由 persistPanel 的写盘节奏承担）。
+      useEffect(() => {
+        if (!uiRestored.current || !payload) return
+        const ui = { activeGroup: activeGroupId, sortMode }
+        if (payload.panel && payload.panel.ui
+          && payload.panel.ui.activeGroup === ui.activeGroup
+          && payload.panel.ui.sortMode === ui.sortMode) return
+        setPanelData((previous) => Object.assign({}, previous, { ui }))
+        persistPanel(Object.assign({}, panelData, { ui }))
+      }, [activeGroupId, sortMode])
+
+
       if (mode === 'pairings') {
         return h('div', { style: S.deck },
           // ── 左：搭配导航 ──
@@ -2429,6 +2472,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
                               off: bucket.id === '__hidden__',
                               note: noteOf(skill.name),
                               usage: usageText(String((skill && skill.name) || '')),
+                              descShort: Boolean(skill && skill.descShort),
                               hit: hitName === String((skill && skill.name) || ''),
                               noteFresh: freshNote === String((skill && skill.name) || ''),
                               editingNote: noteEdit === String((skill && skill.name) || ''),
@@ -2686,6 +2730,11 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
               onClick: load,
             })),
           h('div', { style: S.cardHint }, '重新扫描只读目录，不改任何文件；列表就是磁盘此刻的样子。')),
+
+        h('div', { style: S.card },
+          h('div', { style: S.cardTitle }, '使用提示'),
+          h('div', { style: S.cardHint },
+            '数据目录就是名单：把带 SKILL.md 的技能文件夹放进来，点「刷新」就出现在技能台；AI 也可以直接帮你放。删除文件夹即卸载，面板与状态一个字节不动技能本体。')),
 
 
         note ? h(Notice, note) : null,

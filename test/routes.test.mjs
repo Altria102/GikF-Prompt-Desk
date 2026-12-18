@@ -871,7 +871,7 @@ test('分组接口的坏请求一律 400，且不写状态', async () => {
       await host.routes.get(PANEL_PATH).handler(makeBodyReq(body), res)
       assert.equal(res.status, 400, body)
     }
-    assert.deepEqual(await deck.panel(), { groups: [], skills: {}, pairings: [] })
+    assert.deepEqual(await deck.panel(), { groups: [], skills: {}, pairings: [], ui: { activeGroup: '', sortMode: '' } })
   } finally {
     await rm(root, { recursive: true, force: true })
   }
