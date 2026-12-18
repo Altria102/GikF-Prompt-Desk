@@ -22,10 +22,10 @@
  * a skill whose SKILL.md is gone (deleted, hidden, renamed) gets a readable
  * notice instead of a slash command that would load nothing.
  */
-import { stat } from 'node:fs/promises'
-import { resolve, sep } from 'node:path'
+import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve, sep } from 'node:path'
 import { spawn } from 'node:child_process'
-import { isValidSkillName, messageOf } from './deck.js'
+import { isValidSkillName, messageOf, parseSkillDocument, frontField } from './deck.js'
 
 /** The plugin's whole HTTP prefix lives here. */
 export const LIST_PATH = '/api/altria-prompt-deck/list'
@@ -35,6 +35,8 @@ export const PANEL_PATH = '/api/altria-prompt-deck/panel'
 export const DETAIL_PATH = '/api/altria-prompt-deck/detail'
 export const OPEN_DIR_PATH = '/api/altria-prompt-deck/open-dir'
 export const USAGE_PATH = '/api/altria-prompt-deck/usage'
+export const SAVE_SKILL_PATH = '/api/altria-prompt-deck/save-skill'
+export const COPY_SKILL_PATH = '/api/altria-prompt-deck/copy-skill'
 
 /**
  * Cap on a request body. The biggest legitimate body here is a skill name plus a
@@ -536,6 +538,134 @@ function hiddenHandler(deck) {
  * 400。计数只增不减，lastUsed 覆盖为当下。这个写入是 side effect 的记账，
  * 与技能文件无关。
  */
+/** 一个 deck 的技能目录：deck 自己报，兜底从 dataDir 拼。 */
+function skillsDirOf(deck) {
+  if (deck && typeof deck.skillsDir === 'string' && deck.skillsDir.length > 0) return deck.skillsDir
+  return join(deck && typeof deck.dataDir === 'string' ? deck.dataDir : '', 'skills')
+}
+
+/** 递归复制目录：每个文件与子目录，内容逐字节一致。复制技能用。 */
+async function copyTree(from, to) {
+  const entries = await readdir(from, { withFileTypes: true })
+  await mkdir(to, { recursive: true })
+  for (const entry of entries) {
+    const source = join(from, entry.name)
+    const target = join(to, entry.name)
+    if (entry.isDirectory()) await copyTree(source, target)
+    else if (entry.isSymbolicLink()) {
+      const resolved = await stat(source)
+      if (resolved.isDirectory()) await copyTree(source, target)
+      else await copyFile(source, target)
+    } else {
+      await copyFile(source, target)
+    }
+  }
+}
+/* ------------------------------------------------------------ skill write --- */
+
+/**
+ * 校验一次技能写入：名字合法且在名单内。返回 null 表示通过，否则是
+ * { status, payload } 的拒绝应答。写回与复制共用这道门。
+ */
+async function skillWriteGate(deck, name) {
+  if (!isValidSkillName(name)) {
+    return { status: 400, payload: { ok: false, error: { code: 'bad-name', message: '缺少合法的技能名：' + String(name || '') } } }
+  }
+  let known = false
+  try {
+    known = typeof deck.has === 'function' ? await deck.has(name) : false
+  } catch {
+    known = false
+  }
+  if (!known) {
+    return { status: 404, payload: { ok: false, error: { code: 'unknown-skill', message: '没有这个技能：' + name } } }
+  }
+  return null
+}
+
+/**
+ * POST { name, content } — 把编辑后的 SKILL.md 写回该技能目录。内容必须带
+ * frontmatter（name 与技能名一致）：一条没有 frontmatter 的正文写回去，列表
+ * 就再也读不出这个技能了，所以这一步在写入前拒绝，而不是写坏之后再修。
+ */
+function saveSkillHandler(deck) {
+  return async (req, res) => {
+    const body = await readBody(req)
+    let name = ''
+    let content = ''
+    try {
+      const parsed = JSON.parse(String(body || '{}'))
+      if (typeof parsed.name === 'string') name = parsed.name
+      if (typeof parsed.content === 'string') content = parsed.content
+    } catch {
+      /* malformed body answers below */
+    }
+    const gate = await skillWriteGate(deck, name)
+    if (gate) { sendJson(res, gate.status, gate.payload); return }
+
+    const parsed = parseSkillDocument(content)
+    if (!parsed || frontField(parsed.front, 'name') !== name) {
+      sendJson(res, 400, { ok: false, error: { code: 'bad-content', message: '内容缺 frontmatter，或 name 与技能名不一致——写回去列表就读不出这个技能了' } })
+      return
+    }
+    try {
+      const target = join(skillsDirOf(deck), name, 'SKILL.md')
+      await mkdir(dirname(target), { recursive: true })
+      await writeFile(target, content, 'utf8')
+      sendJson(res, 200, { ok: true })
+    } catch (error) {
+      sendJson(res, 500, { ok: false, error: { code: 'write-failed', message: messageOf(error) } })
+    }
+  }
+}
+
+/**
+ * POST { name } — 复制一个技能目录为 <name>-copy（重名自动 -copy-2、-copy-3…）。
+ * 整目录字节级复制，源一个字节不动。这是面板「复制技能」按钮的后端。
+ */
+function copySkillHandler(deck) {
+  return async (req, res) => {
+    const body = await readBody(req)
+    let name = ''
+    try {
+      const parsed = JSON.parse(String(body || '{}'))
+      if (typeof parsed.name === 'string') name = parsed.name
+    } catch {
+      /* malformed body answers below */
+    }
+    const gate = await skillWriteGate(deck, name)
+    if (gate) { sendJson(res, gate.status, gate.payload); return }
+
+    const source = join(skillsDirOf(deck), name)
+    let targetName = name + '-copy'
+    let serial = 2
+    // 名单冲突按目录名判断（含 frontmatter 声明名的目录也算占用——复制出来的
+    // 目录名就是它的新身份，声明的名字会在保存时一并对齐，此处只避免撞目录）。
+    while (true) {
+      try { await stat(join(skillsDirOf(deck), targetName)); targetName = name + '-copy-' + serial; serial += 1 }
+      catch { break }
+    }
+    try {
+      await copyTree(join(source), join(skillsDirOf(deck), targetName))
+      // frontmatter 的 name 与目录名一起换成新身份，否则列表按 name 去重时
+      // 复制件会被当成原件的第二份跳过。
+      try {
+        const mdTarget = join(skillsDirOf(deck), targetName, 'SKILL.md')
+        const mdEntry = join(skillsDirOf(deck), targetName, targetName + '.md')
+        let mdPath = mdTarget
+        try { await stat(mdTarget) } catch { mdPath = mdEntry }
+        let raw = await readFile(mdPath, 'utf8')
+        raw = raw.replace(/^(\s*name\s*:\s*)(.+)$/m, (whole, head) => (head + targetName))
+        await writeFile(mdPath, raw, 'utf8')
+      } catch {
+        /* frontmatter 对齐失败不使复制失败：目录已经是新身份，客户端刷新后可见 */
+      }
+      sendJson(res, 200, { ok: true, name: targetName })
+    } catch (error) {
+      sendJson(res, 500, { ok: false, error: { code: 'copy-failed', message: messageOf(error) } })
+    }
+  }
+}
 function usageHandler(deck) {
   return async (req, res) => {
     const body = await readBody(req)
@@ -645,6 +775,8 @@ export function applyWebRoutes(scope, deck) {
   mount(PANEL_PATH, allowPost(panelHandler(deck)), 'altria-prompt-deck: panel route')
   mount(OPEN_DIR_PATH, allowPost(openDirHandler(deck)), 'altria-prompt-deck: open-dir route')
   mount(USAGE_PATH, allowPost(usageHandler(deck)), 'altria-prompt-deck: usage route')
+  mount(SAVE_SKILL_PATH, allowPost(saveSkillHandler(deck)), 'altria-prompt-deck: save-skill route')
+  mount(COPY_SKILL_PATH, allowPost(copySkillHandler(deck)), 'altria-prompt-deck: copy-skill route')
   return disposers
 }
 

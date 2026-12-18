@@ -70,7 +70,7 @@ export function parseSkillDocument(raw) {
 }
 
 /** One frontmatter field, quotes stripped. */
-function frontField(front, key) {
+export function frontField(front, key) {
   const pattern = new RegExp('^\\s*' + key.replace(/-/g, '\\-') + '\\s*:\\s*(.*)$', 'm')
   const match = front.match(pattern)
   if (!match) return undefined
