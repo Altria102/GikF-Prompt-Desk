@@ -829,3 +829,148 @@ test('工具条上「分组管理」在「刷新」左边，点了展开管理�
     dom.restore()
   }
 })
+test('搜索框输入即过滤：名字/描述/备注命中，清空恢复全量，导航计数同步', async () => {
+  const dom = installDom()
+  try {
+    const client = await loadClient()
+    const MOSS_DIR = '/deck-data/skills/mohe-moss'
+    const MOSS = Object.assign({}, SKILL_ENTRY, {
+      name: 'mohe-moss',
+      description: 'MOSS 全流程主力',
+      locator: { path: MOSS_DIR + '/SKILL.md', directory: MOSS_DIR },
+      path: MOSS_DIR + '/SKILL.md',
+    })
+    answerWith(Object.assign({}, EMPTY_LIST, { skills: [SKILL_ENTRY, MOSS] }))
+    const host = makeHost()
+    client.apply(host.ctx)
+
+    const pane = host.slot('sidebar.right.pane.tab', 'altria-prompt-deck:tab')
+    const harness = harnessFor()
+    harness.mount(pane.renderer, { sid: 'session-1' })
+    await harness.settle()
+
+    const typeQuery = async (value) => {
+      const input = harness.match((node) => node.type === 'input' && node.props['aria-label'] === '搜索技能')[0]
+      assert.ok(input, '搜索框要在')
+      input.props.onChange({ target: { value } })
+      await harness.settle()
+    }
+
+    // 全量：两个技能都在，导航「全部」计数是 2。
+    assert.match(harness.text(), /krea2-portrait-prompt/)
+    assert.match(harness.text(), /mohe-moss/)
+
+    // 按描述命中：只有 MOSS（描述含「MOSS」）。
+    await typeQuery('moss')
+    let shown = harness.text()
+    assert.match(shown, /mohe-moss/, '描述命中要留下那一行')
+    assert.doesNotMatch(shown, /krea2-portrait-prompt/, '没命中的技能要收起来')
+
+    // 清空恢复全量。
+    await typeQuery('')
+    shown = harness.text()
+    assert.match(shown, /krea2-portrait-prompt/)
+    assert.match(shown, /mohe-moss/)
+
+    // 按名字子串命中（大小写不敏感）。
+    await typeQuery('KREA')
+    shown = harness.text()
+    assert.match(shown, /krea2-portrait-prompt/)
+    assert.doesNotMatch(shown, /mohe-moss/)
+    host.disposeAll()
+  } finally {
+    dom.restore()
+  }
+})
+
+test('排序三态循环：分组序 → 最近用 → 最常用，顺序随态变化', async () => {
+  const dom = installDom()
+  try {
+    const client = await loadClient()
+    const A = Object.assign({}, SKILL_ENTRY, { name: 'aaa-old', description: 'A', order: 1 })
+    const B = Object.assign({}, SKILL_ENTRY, { name: 'bbb-fresh', description: 'B', order: 2 })
+    const C = Object.assign({}, SKILL_ENTRY, { name: 'ccc-often', description: 'C', order: 3 })
+    answerWith(Object.assign({}, EMPTY_LIST, {
+      skills: [A, B, C],
+      usage: {
+        'bbb-fresh': { count: 2, lastUsed: '2026-12-19T10:00:00Z' },
+        'ccc-often': { count: 9, lastUsed: '2026-12-18T10:00:00Z' },
+      },
+    }))
+    const host = makeHost()
+    client.apply(host.ctx)
+
+    const pane = host.slot('sidebar.right.pane.tab', 'altria-prompt-deck:tab')
+    const harness = harnessFor()
+    harness.mount(pane.renderer, { sid: 'session-1' })
+    await harness.settle()
+
+    const rowOrder = () => harness.match((node) => node.props && node.props.role === 'listitem'
+      && node.props.style && node.props.style.cursor !== undefined)
+      .map((node) => ['aaa-old', 'bbb-fresh', 'ccc-often'].find((n) => harness.text(node).trim().startsWith(n)) || harness.text(node).trim())
+
+    // 分组序（默认）：按 order/name —— aaa → bbb → ccc。
+    assert.match(harness.text(), /分组序/, '按钮显示当前排序态')
+    assert.deepEqual(rowOrder(), ['aaa-old', 'bbb-fresh', 'ccc-often'], '默认分组序按目录序')
+
+    // 切到最近用：bbb（最新 lastUsed）→ ccc → aaa（未用过垫底）。
+    await harness.click('分组序')
+    assert.match(harness.text(), /最近用/)
+    assert.deepEqual(rowOrder(), ['bbb-fresh', 'ccc-often', 'aaa-old'], '最近用按 lastUsed 降序，未用过垫底')
+
+    // 切到最常用：ccc（9 次）→ bbb（2 次）→ aaa。
+    await harness.click('最近用')
+    assert.match(harness.text(), /最常用/)
+    assert.deepEqual(rowOrder(), ['ccc-often', 'bbb-fresh', 'aaa-old'], '最常用按 count 降序')
+
+    // 再切回分组序。
+    await harness.click('最常用')
+    assert.match(harness.text(), /分组序/)
+    assert.deepEqual(rowOrder(), ['aaa-old', 'bbb-fresh', 'ccc-often'])
+    host.disposeAll()
+  } finally {
+    dom.restore()
+  }
+})
+
+test('用量文案：今天 N 次 / 昨天 / N 天前 · N 次 / 从未', async () => {
+  const dom = installDom()
+  try {
+    const client = await loadClient()
+    const now = new Date()
+    const iso = (d) => d.toISOString()
+    // 用本地时钟构造：ISO 的 UTC/本地换算在午夜边缘会差一天，测试要的是相对日。
+    const localAt = (dayShift, hour) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayShift, hour, 30, 0)
+    const today = localAt(0, 9)
+    const yesterday = localAt(-1, 9)
+    const daysAgo = localAt(-5, 9)
+    const A = Object.assign({}, SKILL_ENTRY, { name: 'a-today', description: 'A', order: 1 })
+    const B = Object.assign({}, SKILL_ENTRY, { name: 'b-yesterday', description: 'B', order: 2 })
+    const C = Object.assign({}, SKILL_ENTRY, { name: 'c-days-ago', description: 'C', order: 3 })
+    const D = Object.assign({}, SKILL_ENTRY, { name: 'd-never', description: 'D', order: 4 })
+    answerWith(Object.assign({}, EMPTY_LIST, {
+      skills: [A, B, C, D],
+      usage: {
+        'a-today': { count: 3, lastUsed: iso(today) },
+        'b-yesterday': { count: 1, lastUsed: iso(yesterday) },
+        'c-days-ago': { count: 7, lastUsed: iso(daysAgo) },
+      },
+    }))
+    const host = makeHost()
+    client.apply(host.ctx)
+
+    const pane = host.slot('sidebar.right.pane.tab', 'altria-prompt-deck:tab')
+    const harness = harnessFor()
+    harness.mount(pane.renderer, { sid: 'session-1' })
+    await harness.settle()
+
+    const shown = harness.text()
+    assert.match(shown, /今天 3 次/, '今天用过的按「今天 N 次」显示')
+    assert.match(shown, /昨天 1 次/, '昨天的按「昨天 N 次」显示')
+    assert.match(shown, /5 天前 · 7 次/, '更早的按「N 天前 · N 次」显示')
+    assert.match(shown, /从未/, '没用过的显示「从未」')
+    host.disposeAll()
+  } finally {
+    dom.restore()
+  }
+})

@@ -574,6 +574,36 @@ window.__ModuleLoader__.load({
         gap: T.gap.xs,
         flexWrap: 'wrap',
       },
+      mainHead: {
+        flex: '0 0 auto',
+        display: 'flex',
+        alignItems: 'center',
+        gap: T.gap.xs,
+        padding: '12px 16px',
+        borderBottom: T.hair,
+        background: T.c.canvas,
+      },
+      searchWrap: {
+        flex: '1 1 auto',
+        position: 'relative',
+        minWidth: 0,
+      },
+      searchInput: {
+        width: '100%',
+        boxSizing: 'border-box',
+        height: 30,
+        padding: '0 10px',
+        border: T.hairStrong,
+        borderRadius: T.radius.sm,
+        background: T.c.surface,
+        color: T.c.ink,
+        fontSize: T.size.sm,
+        fontFamily: 'inherit',
+        outline: 'none',
+      },
+      sortBtn: {
+        flex: '0 0 auto',
+      },
       root: {
         display: 'flex',
         flexDirection: 'column',
@@ -990,7 +1020,7 @@ window.__ModuleLoader__.load({
      * control later — swallows its own clicks first, so the two never fight.
      */
     function SkillRow({
-      skill, last, busy, off, note, hit, noteFresh,
+      skill, last, busy, off, note, hit, noteFresh, usage,
       editingNote, noteDraft, onNoteChange, onNoteCommit, onNoteCancel,
       onActivate, onToggle, onOpen, onMenu,
     }) {
@@ -1075,6 +1105,19 @@ window.__ModuleLoader__.load({
               fontFamily: 'inherit',
             }),
           }, name),
+          // 用量：今天 N 次 / 昨天 / N 天前 / 从未。淡墨小字，数字等宽，不抢名字。
+          usage
+            ? h('span', {
+                style: {
+                  flex: '0 0 auto',
+                  fontSize: T.size.xs,
+                  letterSpacing: T.tracking.xs,
+                  color: T.c.mute,
+                  fontVariantNumeric: 'tabular-nums',
+                  whiteSpace: 'nowrap',
+                },
+              }, usage)
+            : null,
           // 打开目录: the same promise the settings page's 打开 makes, per row.
           // It carries the row's opt-out so one click stays one action — opening
           // a folder must never also paste a directive.
@@ -1428,6 +1471,10 @@ window.__ModuleLoader__.load({
       /** The one row currently being checked, so a second click cannot double-insert. */
       const [busyName, setBusyName] = useState('')
       /** The names the host says are switched off — drawn as the 已关闭 section. */
+      /** 搜索词：名字/描述/备注子串即时过滤。空串 = 全量。 */
+      const [query, setQuery] = useState('')
+      /** 排序态：group 分组序（默认）→ recent 最近用 → often 最常用，循环切换。 */
+      const [sortMode, setSortMode] = useState('group')
       const [hiddenNames, setHiddenNames] = useState([])
       /** Groups and per-skill notes. Display-only state, saved through the host. */
       const [panelData, setPanelData] = useState({ groups: [], skills: {} })
@@ -1755,22 +1802,24 @@ window.__ModuleLoader__.load({
       const buckets = groups.map((group) => ({
         id: group.id,
         title: group.name,
-        items: skills.filter((skill) => groupOf(skill.name) === group.id),
+        items: sortByMode(skills.filter((skill) => groupOf(skill.name) === group.id
+          && matchesQuery(skill.name, skill)), 'group'),
       }))
       buckets.push({
         id: '',
         title: groups.length > 0 ? '未分组' : '已启用',
-        items: skills.filter((skill) => {
+        items: sortByMode(skills.filter((skill) => {
           const assigned = groupOf(skill.name)
-          return !assigned || !knownGroupIds.has(assigned)
-        }),
+          if (assigned && knownGroupIds.has(assigned)) return false
+          return matchesQuery(skill.name, skill)
+        }), 'group'),
       })
       // 关掉的技能是自己的一个段：不开的技能也要能找到、能再打开，
       //「关掉＝消失」会让人以为文件被删了。
       buckets.push({
         id: '__hidden__',
         title: '已关闭',
-        items: hiddenSkills,
+        items: sortByMode(hiddenSkills.filter((skill) => matchesQuery(skill.name, skill)), 'group'),
       })
       const showEmpty = payload && skills.length === 0 && !failure
       // List empty because everything in it was switched off reads differently
@@ -1788,6 +1837,54 @@ window.__ModuleLoader__.load({
           // otherwise would make a switched-off skill look deleted.
           ? skills.length + ' 个已启用 · ' + hiddenNames.length + ' 个已关闭'
           : skills.length + ' 个技能 · 点名字插入指令'
+      // 用量表：list 载荷里的 usage（{ [name]: { count, lastUsed } }），没有就是空。
+      const usageMap = payload && payload.usage && typeof payload.usage === 'object' ? payload.usage : {}
+
+      /** 用量的相对时间文案：今天 N 次 / 昨天 / N 天前 / 从未。 */
+      function usageText(name) {
+        const hit = usageMap[name]
+        if (!hit || !(hit.count > 0)) return '从未'
+        if (typeof hit.lastUsed !== 'string' || !hit.lastUsed) return String(hit.count) + ' 次'
+        const then = new Date(hit.lastUsed)
+        if (isNaN(then.getTime())) return String(hit.count) + ' 次'
+        const now = new Date()
+        const dayMs = 24 * 60 * 60 * 1000
+        const startOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+        const days = Math.floor((startOf(now) - startOf(then)) / dayMs)
+        if (days <= 0) return '今天 ' + hit.count + ' 次'
+        if (days === 1) return '昨天 ' + hit.count + ' 次'
+        return days + ' 天前 · ' + hit.count + ' 次'
+      }
+
+      /** 排序比较器：三态循环。未用过的技能在 recent/often 下都垫底。 */
+      function sortByMode(items, mode) {
+        if (mode === 'group') return items
+        const keyed = items.map((skill) => {
+          const hit = usageMap[String((skill && skill.name) || '')]
+          const count = hit && hit.count > 0 ? hit.count : -1
+          const last = hit && typeof hit.lastUsed === 'string' ? hit.lastUsed : ''
+          const lastMs = last ? (new Date(last).getTime() || 0) : -1
+          return { skill, count, lastMs }
+        })
+        keyed.sort((a, b) => {
+          if (mode === 'recent') return (b.lastMs - a.lastMs) || a.skill.name.localeCompare(b.skill.name)
+          return (b.count - a.count) || a.skill.name.localeCompare(b.skill.name)
+        })
+        return keyed.map((entry) => entry.skill)
+      }
+
+      /** 搜索词命中：名字/描述/备注任一子串（大小写不敏感）。空词全过。 */
+      function matchesQuery(name, skill) {
+        const q = query.trim().toLowerCase()
+        if (!q) return true
+        const hay = [
+          name,
+          String((skill && skill.description) || ''),
+          noteOf(name),
+        ].join('\n').toLowerCase()
+        return hay.includes(q)
+      }
+
       // 选中分组过滤：__all__ 全量；__ungrouped__ 只有未分组段；其他只留该组。
       const visibleBuckets = activeGroupId === '__all__'
         ? buckets
@@ -1808,7 +1905,7 @@ window.__ModuleLoader__.load({
             },
               h('span', { style: S.navDot, 'data-on': activeGroupId === '__all__' ? 'true' : 'false' }),
               h('span', { style: S.navName }, '全部'),
-              h('span', { style: S.navCount }, String(skills.length + hiddenSkills.length))),
+              h('span', { style: S.navCount }, String(buckets.reduce((sum, bucket) => sum + bucket.items.length, 0)))),
             buckets.map((bucket) => h('button', {
               key: 'nav-' + (bucket.id || 'ungrouped'),
               style: Object.assign({}, S.navItem, activeGroupId === (bucket.id === '' ? '__ungrouped__' : bucket.id) ? S.navItemOn : {}),
@@ -1824,14 +1921,34 @@ window.__ModuleLoader__.load({
               onClick: () => setGroupsOpen((open) => !open),
             }),
             h(TextButton, {
-              label: loading ? '刷新中' : '刷新',
-              title: '重新扫描数据目录',
-              disabled: loading,
-              onClick: load,
+              label: '数据目录',
+              title: '在文件管理器里打开数据目录（AI 放文件即导入）',
+              onClick: () => openDirectoryNote(dataDir),
             }))),
 
         // ── 右：列表区 ──
         h('div', { style: S.deckMain },
+          h('div', { style: S.mainHead },
+            h('div', { style: S.searchWrap },
+              h('input', {
+                type: 'search',
+                value: query,
+                placeholder: '搜技能名、描述、备注…',
+                'aria-label': '搜索技能',
+                onChange: (event) => setQuery(String((event && event.target && event.target.value) || '')),
+                style: S.searchInput,
+              })),
+            h(TextButton, {
+              label: sortMode === 'group' ? '分组序' : sortMode === 'recent' ? '最近用' : '最常用',
+              title: '切换排序：分组序 → 最近用 → 最常用',
+              onClick: () => setSortMode(sortMode === 'group' ? 'recent' : sortMode === 'recent' ? 'often' : 'group'),
+            }),
+            h(TextButton, {
+              label: loading ? '刷新中' : '刷新',
+              title: '重新扫描数据目录',
+              disabled: loading,
+              onClick: load,
+            })),
           feedback ? h(Notice, feedback) : null,
           notice ? h(Notice, notice) : null,
           !payload && loading
@@ -1866,11 +1983,12 @@ window.__ModuleLoader__.load({
                         h('div', { style: S.groupTitle }, bucket.title),
                         h('div', { style: S.groupCount }, String(bucket.items.length))),
                       h('div', { role: 'list', style: S.groupList },
-                            bucket.items.map((skill, index) => h(SkillRow, {
+                            sortByMode(bucket.items, sortMode).map((skill, index) => h(SkillRow, {
                               key: String((skill && skill.name) || index),
                               skill,
                               off: bucket.id === '__hidden__',
                               note: noteOf(skill.name),
+                              usage: usageText(String((skill && skill.name) || '')),
                               hit: hitName === String((skill && skill.name) || ''),
                               noteFresh: freshNote === String((skill && skill.name) || ''),
                               editingNote: noteEdit === String((skill && skill.name) || ''),
@@ -1878,7 +1996,7 @@ window.__ModuleLoader__.load({
                               onNoteChange: setNoteDraft,
                               onNoteCommit: commitNote,
                               onNoteCancel: cancelNote,
-                              last: index === bucket.items.length - 1,
+                              last: index === sortByMode(bucket.items, sortMode).length - 1,
                               busy: Boolean(busyName),
                               onActivate: insert,
                               onToggle: toggleHidden,
