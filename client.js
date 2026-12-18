@@ -241,6 +241,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
       const { payload, status } = await requestJson(PANEL_API, {
         groups: (panel && panel.groups) || [],
         skills: (panel && panel.skills) || {},
+        pairings: (panel && panel.pairings) || [],
       })
       if (payload.ok !== true) {
         const detail = payload.error && payload.error.message
@@ -614,6 +615,107 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
         display: 'flex',
         gap: T.gap.xs,
         flexWrap: 'wrap',
+      },
+      /* ---------------- 搭配视图（design/pairing.html） ---------------- */
+      pairHead: {
+        flex: '0 0 auto',
+        display: 'flex',
+        alignItems: 'center',
+        gap: T.gap.xs,
+        padding: '12px 16px',
+        borderBottom: T.hair,
+      },
+      pairTitle: {
+        flex: '1 1 auto',
+        fontFamily: T.serif,
+        fontSize: T.size.lg,
+        fontWeight: T.weight.strong,
+        lineHeight: T.leading.tight,
+        color: T.c.ink,
+        minWidth: 0,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+      },
+      pairHint: {
+        flex: '0 0 auto',
+        padding: '8px 16px 0',
+        fontSize: T.size.xs,
+        lineHeight: T.leading.body,
+        color: T.c.mute,
+      },
+      pairList: {
+        flex: '1 1 auto',
+        overflowY: 'auto',
+        padding: '12px 16px 16px',
+        minHeight: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: T.gap.sm,
+        alignItems: 'stretch',
+      },
+      pairCard: {
+        boxSizing: 'border-box',
+        border: T.hair,
+        background: T.c.surface,
+        padding: '12px 16px',
+      },
+      pairCardHead: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: T.gap.xs,
+      },
+      pairName: {
+        flex: '1 1 auto',
+        fontFamily: T.serif,
+        fontWeight: T.weight.strong,
+        fontSize: T.size.md,
+        lineHeight: T.leading.tight,
+        color: T.c.ink,
+        minWidth: 0,
+      },
+      pairBody: {
+        marginTop: T.gap.xs,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: T.gap.xxs,
+      },
+      pairMember: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: T.gap.xs,
+        padding: '4px 0',
+        fontSize: T.size.sm,
+        color: T.c.ink,
+      },
+      pairDot: {
+        flex: '0 0 auto',
+        width: 7,
+        height: 7,
+        background: T.c.accent,
+      },
+      pairRole: {
+        marginLeft: 'auto',
+        fontSize: T.size.xs,
+        color: T.c.mute,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        flex: '0 1 auto',
+      },
+      pairActs: {
+        marginTop: T.gap.xs,
+        display: 'flex',
+        gap: T.gap.xs,
+        flexWrap: 'wrap',
+      },
+      pairEmpty: {
+        border: '1px dashed ' + T.c.hairlineStrong,
+        padding: T.gap.lg,
+        textAlign: 'center',
+        color: T.c.mute,
+        fontSize: T.size.sm,
+        lineHeight: T.leading.loose,
       },
       mainHead: {
         flex: '0 0 auto',
@@ -1516,6 +1618,10 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
       const [query, setQuery] = useState('')
       /** 排序态：group 分组序（默认）→ recent 最近用 → often 最常用，循环切换。 */
       const [sortMode, setSortMode] = useState('group')
+      /** 面板模式：deck 技能台（默认）⇄ pairings 搭配管理。 */
+      const [mode, setMode] = useState('deck')
+      /** 搭配视图当前选中的搭配 id。 */
+      const [activePairing, setActivePairing] = useState('')
       const [hiddenNames, setHiddenNames] = useState([])
       /** Groups and per-skill notes. Display-only state, saved through the host. */
       const [panelData, setPanelData] = useState({ groups: [], skills: {} })
@@ -1907,6 +2013,123 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
       const hiddenSkills = payload && Array.isArray(payload.hiddenSkills)
         ? payload.hiddenSkills
         : hiddenNames.map((name) => ({ name }))
+      // 搭配组合：panel state 的 pairings，缺省空数组。
+      const pairings = Array.isArray(panelData.pairings) ? panelData.pairings : []
+      const activePairingData = pairings.find((pairing) => pairing.id === activePairing) || null
+      // 名字 → entry 的映射：搭配成员的角色说明优先级 note > frontmatter role > description。
+      const skillByName = {}
+      for (const skill of skills.concat(hiddenSkills)) {
+        if (skill && skill.name && !skillByName[skill.name]) skillByName[skill.name] = skill
+      }
+
+      /* ---------------------- 搭配（pairings）管理 ---------------------- */
+
+      /** 新建一个空搭配并选中它。id 就地生成，与分组一致。 */
+      const createPairing = useCallback(() => {
+        const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)
+        const next = pairings.concat([{ id, name: '新搭配', members: [] }])
+        persistPanel(Object.assign({}, panelData, { pairings: next }))
+        setActivePairing(id)
+      }, [pairings, panelData])
+
+      const deletePairing = useCallback((id) => {
+        persistPanel(Object.assign({}, panelData, {
+          pairings: pairings.filter((pairing) => pairing.id !== id),
+        }))
+        setActivePairing('')
+        setFeedback({ tone: 'ok', message: '已删除这个搭配（成员技能本身不受影响）' })
+      }, [pairings, panelData])
+
+      const renamePairing = useCallback((id, name) => {
+        const clean = String(name == null ? '' : name).trim()
+        if (!clean) return
+        persistPanel(Object.assign({}, panelData, {
+          pairings: pairings.map((pairing) => (pairing.id === id ? Object.assign({}, pairing, { name: clean }) : pairing)),
+        }))
+      }, [pairings, panelData])
+
+      /** 整批替换一个搭配的成员序列（增删排序都走这里，一次写盘）。 */
+      const updateMembers = useCallback((id, members) => {
+        persistPanel(Object.assign({}, panelData, {
+          pairings: pairings.map((pairing) => (pairing.id === id ? Object.assign({}, pairing, { members }) : pairing)),
+        }))
+      }, [pairings, panelData])
+
+      const addMember = useCallback((id, name) => {
+        const pairing = pairings.find((entry) => entry.id === id)
+        if (!pairing) return
+        if (pairing.members.some((member) => member.name === name)) {
+          setFeedback({ tone: 'warn', message: '「' + name + '」已经在这个搭配里' })
+          return
+        }
+        updateMembers(id, pairing.members.concat([{ name, note: '' }]))
+      }, [pairings, updateMembers])
+
+      const removeMember = useCallback((id, name) => {
+        const pairing = pairings.find((entry) => entry.id === id)
+        if (!pairing) return
+        updateMembers(id, pairing.members.filter((member) => member.name !== name))
+      }, [pairings, updateMembers])
+
+      const moveMember = useCallback((id, index, delta) => {
+        const pairing = pairings.find((entry) => entry.id === id)
+        if (!pairing) return
+        const next = pairing.members.slice()
+        const target = index + delta
+        if (target < 0 || target >= next.length) return
+        const swapped = next[target]
+        next[target] = next[index]
+        next[index] = swapped
+        updateMembers(id, next)
+      }, [pairings, updateMembers])
+
+      const setMemberNote = useCallback((id, name, note) => {
+        const pairing = pairings.find((entry) => entry.id === id)
+        if (!pairing) return
+        updateMembers(id, pairing.members.map((member) => (member.name === name ? Object.assign({}, member, { note: String(note == null ? '' : note).trim() }) : member)))
+      }, [pairings, updateMembers])
+
+      /**
+       * 插入整套：按成员顺序逐条 /check，失效成员跳过并在提示里说明，
+       * 其余按顺序写进输入框（一次 setDraft 放整组，保持顺序、一次粘贴）。
+       */
+      const insertPairing = useCallback((pairing) => {
+        if (!pairing || !Array.isArray(pairing.members) || pairing.members.length === 0) return
+        setBusyName(pairing.id)
+        setFeedback(null)
+        Promise.all(pairing.members.map((member) =>
+          fetchCheck(member.name).then((check) => ({ member, ok: check.ok === true, invocation: typeof check.invocation === 'string' ? check.invocation : '' }))
+            .catch(() => ({ member, ok: false, invocation: '' }))))
+          .then((results) => {
+            if (!alive.current) return
+            const usable = results.filter((entry) => entry.ok)
+            const skipped = results.filter((entry) => !entry.ok).map((entry) => entry.member.name)
+            if (usable.length === 0) {
+              setFeedback({ tone: 'error', message: '这个搭配的成员全都失效了（可能已被删除或关闭），没插入任何指令' })
+              return
+            }
+            const text = usable.map((entry) => (entry.invocation || '/' + entry.member.name)).join('')
+            const via = insertIntoComposer(text)
+            if (via) {
+              const note = '已插入 ' + usable.length + ' 条指令'
+                + (skipped.length > 0 ? '；跳过失效成员：' + skipped.join('、') : '')
+              setFeedback({ tone: skipped.length > 0 ? 'warn' : 'ok', message: note })
+            } else {
+              pendingInsert = { text, name: pairing.id, sessionId: String(sessionId || '') }
+              setFeedback({ tone: 'warn', message: '输入框还没准备好，整组指令已记下：回到这个会话后自动插入' })
+            }
+          })
+          .catch((error) => {
+            if (!alive.current) return
+            setFeedback({ tone: 'error', message: String((error && error.message) || error) })
+          })
+          .then(() => {
+            if (alive.current) setBusyName('')
+          })
+      }, [sessionId])
+
+
+      /** 用量的相对时间文案：今天 N 次 / 昨天 / N 天前 / 从未。 */
       // Folders the scanner refused. Silent skipping reads as "the plugin is
       // broken", so the reason is on screen next to the button that rescanned.
       const skippedList = payload && Array.isArray(payload.skipped) ? payload.skipped : []
@@ -1968,8 +2191,6 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
           : skills.length + ' 个技能 · 点名字插入指令'
       // 用量表：list 载荷里的 usage（{ [name]: { count, lastUsed } }），没有就是空。
       const usageMap = payload && payload.usage && typeof payload.usage === 'object' ? payload.usage : {}
-
-      /** 用量的相对时间文案：今天 N 次 / 昨天 / N 天前 / 从未。 */
       function usageText(name) {
         const hit = usageMap[name]
         if (!hit || !(hit.count > 0)) return '从未'
@@ -2021,6 +2242,91 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
           ? buckets.filter((bucket) => bucket.id === '')
           : buckets.filter((bucket) => bucket.id === activeGroupId)
 
+      if (mode === 'pairings') {
+        return h('div', { style: S.deck },
+          // ── 左：搭配导航 ──
+          h('div', { style: S.nav },
+            h('div', { style: S.navHead },
+              h('div', { style: S.navTitle }, '技能搭配'),
+              h('div', { style: S.navSub }, pairings.length + ' 套组合 · 一键插入整套指令')),
+            h('nav', { role: 'navigation', style: S.navGroups },
+              pairings.map((pairing) => h('button', {
+                key: 'pair-' + pairing.id,
+                style: Object.assign({}, S.navItem, activePairing === pairing.id ? S.navItemOn : {}),
+                onClick: () => setActivePairing(pairing.id),
+              },
+                h('span', { style: S.navDot, 'data-on': activePairing === pairing.id ? 'true' : 'false' }),
+                h('span', { style: S.navName }, pairing.name),
+                h('span', { style: S.navCount }, String((pairing.members || []).length))))),
+            h('div', { style: S.navFoot },
+              h(TextButton, { label: '新建搭配', title: '建一个空搭配，再把技能加进去', onClick: createPairing }),
+              h(TextButton, { label: '返回技能台', title: '回到技能列表', onClick: () => setMode('deck') }))),
+
+          // ── 右：搭配详情 ──
+          h('div', { style: S.deckMain },
+            feedback ? h(Notice, feedback) : null,
+            activePairingData
+              ? h('div', null,
+                  h('div', { style: S.pairHead },
+                    h('span', { style: S.pairTitle }, activePairingData.name),
+                    h(TextButton, {
+                      label: busyName === activePairingData.id ? '插入中…' : '＋插入整套指令',
+                      title: '按成员顺序把每条 /指令 插进输入框（失效成员跳过）',
+                      disabled: Boolean(busyName),
+                      onClick: () => insertPairing(activePairingData),
+                    }),
+                    h(TextButton, { label: '删除搭配', title: '解散这个组合（成员技能不受影响）', onClick: () => deletePairing(activePairingData.id) })),
+                  h('div', { style: S.pairHint },
+                    '一次调用加载一组技能。角色说明优先显示成员备注，没有备注就用 SKILL.md 的 role 字段。'),
+                  h('div', { style: S.pairList },
+                    h('section', { style: S.pairCard },
+                      h('div', { style: S.pairCardHead },
+                        h('span', { style: S.pairName }, '组合成员 · 按加载顺序')),
+                      h('div', { style: S.pairBody },
+                        (activePairingData.members || []).length === 0
+                          ? h('div', { style: S.pairEmpty }, '还没有成员。点下面的「添加成员」把技能加进来。')
+                          : (activePairingData.members || []).map((member, index) => h('div', { key: member.name, style: S.pairMember },
+                              h('span', { style: S.pairDot }),
+                              h('span', null, member.name),
+                              h('span', { style: S.pairRole, title: '成员备注为空时显示 SKILL.md 的 role 字段' },
+                                String((member.note) || (skillByName[member.name] && skillByName[member.name].role) || (skillByName[member.name] && skillByName[member.name].description) || '')),
+                              h(TextButton, { label: '↑', title: '上移（更早加载）', disabled: index === 0, onClick: () => moveMember(activePairingData.id, index, -1) }),
+                              h(TextButton, { label: '↓', title: '下移（更晚加载）', disabled: index === (activePairingData.members || []).length - 1, onClick: () => moveMember(activePairingData.id, index, 1) }),
+                              h(TextButton, { label: '移除', title: '从这个搭配里移除（技能本身不受影响）', onClick: () => removeMember(activePairingData.id, member.name) })))),
+                      h('div', { style: S.pairActs },
+                        h('select', {
+                          'aria-label': '添加成员',
+                          value: '',
+                          onChange: (event) => {
+                            const name = String((event && event.target && event.target.value) || '')
+                            if (name) addMember(activePairingData.id, name)
+                          },
+                          style: Object.assign({}, S.searchInput, { width: 'auto', flex: '0 1 auto' }),
+                        },
+                          h('option', { value: '' }, '＋添加成员…'),
+                          skills.map((skill) => h('option', { key: skill.name, value: skill.name }, skill.name)))),
+                      h('div', { style: S.pairActs },
+                        h('input', {
+                          type: 'text',
+                          value: activePairingData.name,
+                          'aria-label': '搭配名称',
+                          onChange: (event) => renamePairing(activePairingData.id, event && event.target && event.target.value),
+                          placeholder: '搭配名称（如：二次元全套）',
+                          style: Object.assign({}, S.searchInput, { flex: '1 1 auto' }),
+                        })),
+                      h('div', { style: S.pairActs },
+                        (activePairingData.members || []).map((member) => h('input', {
+                          key: 'note-' + member.name,
+                          type: 'text',
+                          value: member.note,
+                          'aria-label': '成员说明：' + member.name,
+                          placeholder: '成员说明（空 = 用 SKILL.md 的 role）',
+                          onChange: (event) => setMemberNote(activePairingData.id, member.name, event && event.target && event.target.value),
+                          style: Object.assign({}, S.searchInput, { flex: '1 1 auto' }),
+                        }))))))
+              : h('div', { style: S.pairEmpty }, '左边选一个搭配，或点「新建搭配」。')))
+      }
+
       return h('div', { style: S.deck },
         // ── 左：分组导航 ──
         h('div', { style: S.nav },
@@ -2048,6 +2354,11 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
               label: groupsOpen ? '收起分组' : '分组管理',
               title: '建分组、改名、删除；右键技能可以移进分组',
               onClick: () => setGroupsOpen((open) => !open),
+            }),
+            h(TextButton, {
+              label: '技能搭配',
+              title: '把常用技能组合存成命名搭配，一键插入整套指令',
+              onClick: () => setMode('pairings'),
             }),
             h(TextButton, {
               label: '数据目录',

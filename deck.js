@@ -203,7 +203,18 @@ export function createDeck(options = {}) {
       if (note.length === 0 && group.length === 0) continue
       skills[name] = { group, note }
     }
-    return { groups, skills }
+    // 搭配：命名组合 + 有序成员。成员 note 空 = 显示 frontmatter role，有值 = 覆盖。
+    const pairings = (Array.isArray(value.pairings) ? value.pairings : [])
+      .filter((pairing) => pairing && typeof pairing === 'object')
+      .map((pairing) => ({
+        id: typeof pairing.id === 'string' ? pairing.id : '',
+        name: typeof pairing.name === 'string' ? pairing.name : '',
+        members: (Array.isArray(pairing.members) ? pairing.members : [])
+          .filter((member) => member && typeof member === 'object' && typeof member.name === 'string')
+          .map((member) => ({ name: member.name, note: typeof member.note === 'string' ? member.note : '' })),
+      }))
+      .filter((pairing) => pairing.id.length > 0)
+    return { groups, skills, pairings }
   }
 
   async function panel() {
@@ -285,6 +296,8 @@ export function createDeck(options = {}) {
       description: oneLine(frontField(front, 'description')),
       order: frontOrder(front),
       whenToUse: frontField(front, 'whenToUse'),
+      // T8：搭配里成员的角色说明，AI 一次性为存量技能补全的可选字段。
+      role: oneLine(frontField(front, 'role')),
       invocation: {
         modelInvocable: frontBool(front, 'disable-model-invocation') !== true,
         userInvocable: frontBool(front, 'user-invocable') !== false,
@@ -402,6 +415,7 @@ export function createDeck(options = {}) {
       rank: RANK,
       order: skill.order,
       ...(skill.whenToUse ? { whenToUse: skill.whenToUse } : {}),
+      ...(skill.role ? { role: skill.role } : {}),
       locator: { path: skill.path, directory: skill.directory },
       resourceBase: { kind: 'directory', path: skill.directory },
       path: skill.path,

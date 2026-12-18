@@ -484,7 +484,10 @@ export async function buildPanelPayload(deck, rawBody) {
   if (body.skills !== undefined && (typeof body.skills !== 'object' || body.skills === null || Array.isArray(body.skills))) {
     return { status: 400, payload: { ok: false, error: { code: 'invalid-skills', message: 'skills 必须是对象' } } }
   }
-  const saved = await deck.savePanel({ groups: body.groups || [], skills: body.skills || {} })
+  if (body.pairings !== undefined && !Array.isArray(body.pairings)) {
+    return { status: 400, payload: { ok: false, error: { code: 'invalid-pairings', message: 'pairings 必须是数组' } } }
+  }
+  const saved = await deck.savePanel({ groups: body.groups || [], skills: body.skills || {}, pairings: body.pairings || [] })
   return { status: 200, payload: { ok: true, panel: saved } }
 }
 
