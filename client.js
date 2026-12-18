@@ -16,9 +16,8 @@
  *
  * The tab itself is split in two pages: 技能 is that list, 设置 is the settings
  * page — the absolute data/skills paths (copyable, and openable in the system
- * file manager through the host's native open), a 重新扫描 that is just another
- * GET /list, and 恢复出厂模板 (POST /restore) — which only fills gaps, so an
- * edited or hand-made skill always survives it. The very same settings page is
+ * file manager through the host route) and a 重新扫描 that is just another
+ * GET /list. 纯目录模型：没有出厂模板与恢复出厂。The very same settings page is
  * also registered at the host's own `settings.plugins.tab`, so it shows up in
  * DSH's 设置 → 插件 area as well as inside this tab.
  */
@@ -44,11 +43,6 @@ window.__ModuleLoader__.load({
      * left alone, which is the whole point of "关掉" rather than "删掉".
      */
     const HIDDEN_API = '/api/altria-prompt-deck/hidden'
-    /**
-     * Refill the factory templates. It only ever fills a gap — a deleted bundled
-     * skill comes back, an edited one and a hand-made one are left untouched.
-     */
-    const RESTORE_API = '/api/altria-prompt-deck/restore'
     /** The settings page's slot id and label, shared by the registration below. */
     const SETTINGS_ID = 'altria-prompt-deck:settings'
     const SETTINGS_TITLE = '技能台'
@@ -69,14 +63,6 @@ window.__ModuleLoader__.load({
       return reduceMotion() ? 'none' : value
     }
 
-    /** Origin mark to the words a person reads — the badge's three states. */
-    const ORIGIN_TEXT = { bundled: '出厂', edited: '出厂·已改', custom: '自定义' }
-    /** What each mark means, on hover: the chip alone is too narrow to explain. */
-    const ORIGIN_TITLE = {
-      bundled: '插件自带模板播种进来的，内容没动过',
-      edited: '出厂模板，内容被你改过',
-      custom: '自己放进数据目录的',
-    }
 
     /** Codes whose message is guidance, not a fault: shown in the warn tone. */
     const SOFT_CODES = { 'skills-dir-missing': true, 'no-skills-dir': true }
@@ -234,28 +220,6 @@ window.__ModuleLoader__.load({
         const detail = payload.error && payload.error.message
           ? payload.error.message
           : '宿主没有接受这次分组改动（HTTP ' + status + '）'
-        throw new Error(detail)
-      }
-      return payload
-    }
-
-    /**
-     * POST /restore — a refusal is thrown for the same reason the hidden switch
-     * throws: this writes files, and a write that did not happen must not read
-     * like one that did. The host's own seed result rides back verbatim.
-     */
-    async function postRestore() {
-      const { payload, status } = await requestJson(RESTORE_API, {})
-      // ok:false with a seed result is a *partial* restore — some template could
-      // not be copied, and those names are the receipt. Throwing it away would
-      // leave the page saying only "没成功" while the host knows exactly which
-      // skill failed. Only a reply with no seed shape at all is a refusal.
-      const shaped = payload
-        && (Array.isArray(payload.seeded) || Array.isArray(payload.skipped) || Array.isArray(payload.failed))
-      if (!shaped) {
-        const detail = payload && payload.error && payload.error.message
-          ? payload.error.message
-          : '宿主没有执行恢复出厂（HTTP ' + status + '）'
         throw new Error(detail)
       }
       return payload
@@ -969,46 +933,6 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Which of the three origin marks a row carries. `origin` is the answer;
-     * `source` is only the fallback for a host or payload old enough not to
-     * send it, so an old server still gets a two-state chip instead of none.
-     */
-    function originKey(skill) {
-      const origin = skill && skill.origin
-      if (origin === 'bundled' || origin === 'edited' || origin === 'custom') return origin
-      const source = skill && skill.source
-      if (source === 'bundled') return 'bundled'
-      if (source === 'custom') return 'custom'
-      return ''
-    }
-
-    /** 出厂 / 出厂·已改 / 自定义 — a hairline chip, quiet enough for a narrow pane. */
-    function SourceBadge({ skill }) {
-      const origin = originKey(skill)
-      // Nothing to say when the skill is exactly what the package ships — which
-      // is every row on a fresh deck. The mark appears the moment a row differs.
-      if (origin === 'bundled') return null
-      const shipped = origin === 'bundled' || origin === 'edited'
-      return h('span', {
-        // A chip is not a click target for the row's action; see SkillRow.
-        'data-deck-no-insert': '',
-        title: ORIGIN_TITLE[origin] || '来源不明',
-        style: {
-          flex: '0 0 auto',
-          fontSize: T.size.xs,
-          lineHeight: '20px',
-          padding: '0 9px',
-          borderRadius: T.radius.pill,
-          // 已改 keeps the shipped color but a dashed edge, so the two shipped
-          // states read apart at 12px without a second color.
-          border: '1px ' + (origin === 'edited' ? 'dashed' : 'solid') + ' var(--dsw-alias-border-l2)',
-          color: shipped ? T.c.accent : T.c.mute,
-          whiteSpace: 'nowrap',
-        },
-      }, ORIGIN_TEXT[origin] || '未知')
-    }
-
-    /**
      * One deck row. The name is the button that inserts the directive, and the
      * row around it is the same action for a bigger target. Anything that opts
      * out with `data-deck-no-insert` — the source chip today, an expand/toggle
@@ -1100,7 +1024,6 @@ window.__ModuleLoader__.load({
               fontFamily: 'inherit',
             }),
           }, name),
-          h(SourceBadge, { skill }),
           // 打开目录: the same promise the settings page's 打开 makes, per row.
           // It carries the row's opt-out so one click stays one action — opening
           // a folder must never also paste a directive.
@@ -1343,9 +1266,7 @@ window.__ModuleLoader__.load({
         return () => document.removeEventListener('keydown', onKey)
       }, [onClose])
 
-      const originText = data && data.origin ? (ORIGIN_TEXT[data.origin] || '') : ''
       const metaLine = [
-        originText,
         data && typeof data.chars === 'number' ? data.chars + ' 字符' : '',
       ].filter(Boolean).join(' · ')
 
@@ -2070,26 +1991,6 @@ window.__ModuleLoader__.load({
       }, label)
     }
 
-    /** 补了 / 跳过 / 失败, each with the names behind the number. */
-    function RestoreSummary({ result }) {
-      const seeded = Array.isArray(result.seeded) ? result.seeded : []
-      const skipped = Array.isArray(result.skipped) ? result.skipped : []
-      const failed = Array.isArray(result.failed) ? result.failed : []
-      const line = (prefix, names, suffix) => names.length === 0
-        ? prefix + ' 0 个' + (suffix || '')
-        : prefix + ' ' + names.length + ' 个' + (suffix || '') + '：' + names.join('、')
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 3 } },
-        h('div', { style: S.statLine }, line('补了', seeded)),
-        h('div', { style: S.statLine }, line('跳过', skipped, '（原本就在，一个字节没动）')),
-        failed.length === 0
-          ? h('div', { style: S.statLine }, '失败 0 个')
-          : h('div', null,
-              h('div', { style: Object.assign({}, S.statLine, { color: 'var(--dsw-alias-state-error-primary)' }) }, '失败 ' + failed.length + ' 个：'),
-              failed.map((item, index) => h('div', {
-                key: (item && item.name) || index,
-                style: Object.assign({}, S.nameList, { color: 'var(--dsw-alias-state-error-primary)' }),
-              }, '· ' + String((item && item.name) || '（没有名字）') + ' — ' + String((item && item.reason) || '没有给出原因')))))
-    }
 
     /**
      * The settings page: where the deck keeps its files, and the two repairs a
@@ -2101,13 +2002,8 @@ window.__ModuleLoader__.load({
       const [payload, setPayload] = useState(null)
       const [failure, setFailure] = useState('')
       const [loading, setLoading] = useState(true)
-      /** The last copy / open / restore receipt. */
+      /** The last copy / open receipt. */
       const [note, setNote] = useState(null)
-      /** Two-step: the button arms first, nothing touches the disk until 确认. */
-      const [confirming, setConfirming] = useState(false)
-      const [restoring, setRestoring] = useState(false)
-      /** The last restore's own numbers, kept until the next one replaces it. */
-      const [restore, setRestore] = useState(null)
       const alive = useRef(true)
 
       useEffect(() => {
@@ -2152,39 +2048,6 @@ window.__ModuleLoader__.load({
         })
       }, [])
 
-      const runRestore = useCallback(() => {
-        if (restoring) return
-        setRestoring(true)
-        setConfirming(false)
-        setRestore(null)
-        setNote(null)
-        postRestore()
-          .then((result) => {
-            if (!alive.current) return
-            setRestore(result)
-            if (Array.isArray(result.skills)) {
-              // Straight from the host: the restored row and the page it lands on
-              // cannot disagree.
-              setPayload((previous) => (previous ? Object.assign({}, previous, { skills: result.skills }) : previous))
-            } else {
-              load()
-            }
-            const seeded = Array.isArray(result.seeded) ? result.seeded.length : 0
-            const skipped = Array.isArray(result.skipped) ? result.skipped.length : 0
-            const failed = Array.isArray(result.failed) ? result.failed.length : 0
-            setNote({
-              tone: failed > 0 || result.ok === false ? 'warn' : 'ok',
-              message: '恢复出厂完成：补了 ' + seeded + ' 个，跳过 ' + skipped + ' 个，失败 ' + failed + ' 个',
-            })
-          })
-          .catch((error) => {
-            if (!alive.current) return
-            setNote({ tone: 'error', message: '恢复出厂没成功：' + String((error && error.message) || error) })
-          })
-          .then(() => {
-            if (alive.current) setRestoring(false)
-          })
-      }, [restoring, load])
 
       const skills = payload && Array.isArray(payload.skills) ? payload.skills : []
       const hidden = payload && Array.isArray(payload.hidden) ? payload.hidden : []
@@ -2227,26 +2090,6 @@ window.__ModuleLoader__.load({
             })),
           h('div', { style: S.cardHint }, '重新扫描只读目录，不改任何文件；列表就是磁盘此刻的样子。')),
 
-        h('div', { style: S.card },
-          h('div', { style: S.cardTitle }, '恢复出厂模板'),
-          h('div', { style: S.cardHint },
-            '只补缺：删掉的出厂技能补回来；自己建的技能一个不碰；改过的出厂技能不被覆盖。'),
-          restoring
-            ? h('div', { style: S.rowBetween }, h('span', { style: S.cardHint }, '正在恢复…'), null)
-            : confirming
-              ? h('div', { style: Object.assign({}, S.rowBetween, { justifyContent: 'flex-start' }) },
-                  h(PrimaryButton, { label: '确认恢复（只补缺）', title: '确认执行恢复出厂', onClick: runRestore }),
-                  h(TextButton, { label: '取消', title: '不恢复', onClick: () => setConfirming(false) }))
-              : h('div', null,
-                  h(PrimaryButton, {
-                    label: '恢复出厂模板',
-                    title: '先点一次，再确认一次才真的执行',
-                    onClick: () => {
-                      setNote(null)
-                      setConfirming(true)
-                    },
-                  })),
-          restore ? h(RestoreSummary, { result: restore }) : null),
 
         note ? h(Notice, note) : null,
       )
@@ -2490,7 +2333,7 @@ window.__ModuleLoader__.load({
         }, 'altria-prompt-deck: composer bridge')
 
         // The settings page — the same deck, a second surface. It is the only
-        // place that shows the absolute paths and offers 恢复出厂. Registering it
+        // place that shows the absolute paths. Registering it
         // at `settings.plugins.tab` puts it inside DSH's own 设置 → 插件 area.
         ctx.effect(() => {
           if (!ctx.slots

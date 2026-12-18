@@ -1,27 +1,21 @@
 /**
- * Host logic of the Altria prompt deck.
+ * Host logic of the GikF prompt deck.
  *
- * One entry, one door: createDeck({ dataDir, templateDir }) returns the only
- * surface anything outside this module is allowed to touch. Every read, write,
- * seed and filter goes through it, so the whole thing is testable against a
- * throwaway temporary directory without a DSH runtime.
+ * One entry, one door: createDeck({ dataDir }) returns the only surface
+ * anything outside this module is allowed to touch. Every read, write and
+ * filter goes through it, so the whole thing is testable against a throwaway
+ * temporary directory without a DSH runtime.
  *
  * Layout it owns:
  *   <dataDir>/skills/<skill-name>/SKILL.md   the skills themselves — the truth
- *   <dataDir>/state.json                     hidden list + seed fingerprints
+ *   <dataDir>/state.json                     hidden/panel/usage/pairings state
  *
- * Two roots, both overridable through the plugin config:
- *   dataDir      <home>/.dsh/altria-prompt-deck — never the global skills dir
- *   templateDir  <package>/skills — read once by seed, never at list time
+ * 纯目录模型：数据目录是技能的唯一来源。没有出厂模板、没有播种；AI 或用户
+ * 把带 SKILL.md 的文件夹放进 skills/ 即完成导入，删掉即卸载。
  */
-import { createHash } from 'node:crypto'
-import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-/** Package root, resolved from this module — never a hard-coded path. */
-const HERE = dirname(fileURLToPath(import.meta.url))
 
 export const PROVIDER_NAME = 'altria-prompt-deck'
 
@@ -31,21 +25,9 @@ export const RANK = 350
 /** <home>/.dsh/altria-prompt-deck — overridable through the plugin config. */
 export const DEFAULT_DATA_DIR = join(homedir(), '.dsh', 'altria-prompt-deck')
 
-/** <package>/skills — the factory templates the seed copies from. */
-export const DEFAULT_TEMPLATE_DIR = join(HERE, 'skills')
-
-/** Source mark a skill entry can carry: shipped by the package, or hand-placed. */
+/** 恒为 custom：目录里的一切都是用户（或替用户的 AI）亲手放的。 */
 export const SOURCE_BUNDLED = 'bundled'
 export const SOURCE_CUSTOM = 'custom'
-
-/**
- * Where a skill came from — the pane's three-state badge. `source` stays
- * two-valued for every consumer (issue #16, option A); `origin` is the only
- * place that says "came with the package, but you changed it".
- */
-export const ORIGIN_BUNDLED = 'bundled'
-export const ORIGIN_EDITED = 'edited'
-export const ORIGIN_CUSTOM = 'custom'
 
 /** Cap on one SKILL.md; anything larger is skipped rather than slurped. */
 export const MAX_SKILL_BYTES = 1024 * 1024
@@ -54,8 +36,6 @@ const SKILL_FILE = 'SKILL.md'
 const STATE_FILE = 'state.json'
 const SKILLS_DIR = 'skills'
 const DEFAULT_ORDER = 999
-/** Bumped when the shape of what seed() records in state.json changes. */
-const SEED_VERSION = 1
 const TAG = '[altria-prompt-deck] '
 
 /**
@@ -140,9 +120,6 @@ export function createDeck(options = {}) {
   const dataDir = typeof options.dataDir === 'string' && options.dataDir.length > 0
     ? resolve(options.dataDir)
     : DEFAULT_DATA_DIR
-  const templateDir = typeof options.templateDir === 'string' && options.templateDir.length > 0
-    ? resolve(options.templateDir)
-    : DEFAULT_TEMPLATE_DIR
   const skillsDir = join(dataDir, SKILLS_DIR)
   const statePath = join(dataDir, STATE_FILE)
   const logger = options.logger && typeof options.logger.warn === 'function' ? options.logger : console
@@ -304,9 +281,9 @@ export function createDeck(options = {}) {
     return candidates.length === 1 ? join(directory, candidates[0]) : ''
   }
 
-  /** Read + parse one skill directory under root. Returns { ok, skill } or { ok, reason }. */
-  async function readSkillDir(dirName, root = skillsDir, strict = false) {
-    const directory = join(root, dirName)
+  /** Read + parse one skill directory. Returns { ok, skill } or { ok, reason }. */
+  async function readSkillDir(dirName) {
+    const directory = join(skillsDir, dirName)
     const mdPath = await entryFileOf(dirName, directory)
     if (!mdPath) {
       warn('skip ' + dirName + ': 里面没有 SKILL.md，也没有唯一的一个 .md')
@@ -353,15 +330,9 @@ export function createDeck(options = {}) {
         reason: '名字不合规「' + String(declared || dirName) + '」：只能字母、数字与中间的连字符',
       }
     }
-    // Shipped templates must be internally consistent: a package whose folder
-    // says one thing and whose frontmatter says another is a packaging bug, not
-    // a skill. Hand-placed folders are only warned about, so a folder dragged in
-    // from elsewhere still shows up under the name it declares.
-    if (strict && declared && declared !== dirName) {
-      warn('skip ' + dirName + ': 模板 frontmatter name「' + declared + '」与目录名不一致')
-      return { ok: false, reason: '模板 frontmatter name 与目录名不一致' }
-    }
-    if (!strict && declared && declared !== dirName) {
+    // frontmatter name 与目录名不一致时按 name 列出：目录只是容器，名字以
+    // SKILL.md 声明的为准（这就是 07 的冲突检测要标记的情况）。
+    if (declared && declared !== dirName) {
       warn('list ' + dirName + ': frontmatter name「' + declared + '」与目录名不同，按 name 列出')
     }
     // A missing description is not a reason to disappear from the list: the
@@ -376,16 +347,14 @@ export function createDeck(options = {}) {
 
   /**
    * The provider-facing entry: everything a skill consumer needs to list it.
-   * `source` keeps its two-value meaning; `origin` carries the three-state
-   * answer the badge draws.
+   * 纯目录模型：没有来源三态，`source` 恒为 custom，origin 字段删除。
    */
-  function toEntry(skill, origin) {
+  function toEntry(skill) {
     return {
       name: skill.name,
       description: skill.description,
       invocation: skill.invocation,
-      source: origin === ORIGIN_CUSTOM ? SOURCE_CUSTOM : SOURCE_BUNDLED,
-      origin,
+      source: SOURCE_CUSTOM,
       provider: PROVIDER_NAME,
       rank: RANK,
       order: skill.order,
@@ -427,37 +396,6 @@ export function createDeck(options = {}) {
   }
 
   /**
-   * Where a skill came from, decided by content rather than by a record of what
-   * seed() once copied — the badge's three states:
-   *
-   *   ORIGIN_BUNDLED  the package ships this name and SKILL.md is byte-for-byte it
-   *   ORIGIN_EDITED   the package ships this name and SKILL.md has been changed
-   *   ORIGIN_CUSTOM   the package does not ship this name at all
-   *
-   * Only SKILL.md is compared: editing a references/ file, adding or removing
-   * other files leaves the badge at bundled (issue #16, rule (a)). A missing
-   * template dir answers custom for everything and never throws — state.json is
-   * not consulted, so losing it cannot turn every factory skill into a
-   * hand-made one.
-   */
-  async function originOf(name, mdPath) {
-    if (!isValidSkillName(name)) return ORIGIN_CUSTOM
-    let shipped
-    try {
-      shipped = await readFile(join(templateDir, name, SKILL_FILE))
-    } catch {
-      return ORIGIN_CUSTOM
-    }
-    let own
-    try {
-      own = await readFile(mdPath || join(skillsDir, name, SKILL_FILE))
-    } catch {
-      return ORIGIN_CUSTOM
-    }
-    return shipped.equals(own) ? ORIGIN_BUNDLED : ORIGIN_EDITED
-  }
-
-  /**
    * Everything one scan can answer: the entries in display order, the hidden
    * names, and the directories that were skipped with why.
    */
@@ -468,7 +406,7 @@ export function createDeck(options = {}) {
     const ordered = skills
       .slice()
       .sort((a, b) => (a.order - b.order) || a.name.localeCompare(b.name))
-    // Two folders can declare the same name (a renamed copy plus a seeded one).
+    // Two folders can declare the same name (a renamed copy plus the original).
     // List the first and say which was dropped: one name, one row.
     const entries = []
     const listed = new Map()
@@ -479,7 +417,7 @@ export function createDeck(options = {}) {
         continue
       }
       listed.set(skill.name, skill.directory)
-      entries.push(toEntry(skill, await originOf(skill.name, skill.path)))
+      entries.push(toEntry(skill))
     }
     return { entries, hidden, skipped, panel: normalizePanel(state.panel) }
   }
@@ -518,205 +456,8 @@ export function createDeck(options = {}) {
       directory: locator && typeof locator.directory === 'string' ? locator.directory : dirname(mdPath),
       path: mdPath,
     })
-    const origin = await originOf(name, mdPath)
-    return { ...toEntry(skill, origin), content: parsed.body }
+    return { ...toEntry(skill), content: parsed.body }
   }
-
-  /* -------------------------------------------------------------- seed --- */
-
-  /** True when anything (file, dir, dangling link) already sits at path. */
-  async function occupied(path) {
-    try {
-      await stat(path)
-      return true
-    } catch {
-      return false
-    }
-  }
-
-  /** Recursive copy: every file and subdirectory, file contents byte for byte. */
-  async function copyTree(from, to) {
-    const entries = await readdir(from, { withFileTypes: true })
-    await mkdir(to, { recursive: true })
-    for (const entry of entries) {
-      const source = join(from, entry.name)
-      const target = join(to, entry.name)
-      if (entry.isDirectory()) {
-        await copyTree(source, target)
-      } else if (entry.isSymbolicLink()) {
-        const resolved = await stat(source)
-        if (resolved.isDirectory()) await copyTree(source, target)
-        else await copyFile(source, target)
-      } else {
-        await copyFile(source, target)
-      }
-    }
-  }
-
-  /**
-   * sha256 over the whole template set: every file's relative path and bytes,
-   * in sorted path order. Empty string when there is nothing to fingerprint.
-   * It describes the package's templates, not what sits in the data dir, so a
-   * shipped template change shows up even when nothing was copied this run.
-   */
-  async function templateFingerprint() {
-    const files = []
-    async function walk(dir, prefix) {
-      let entries
-      try {
-        entries = await readdir(dir, { withFileTypes: true })
-      } catch {
-        return
-      }
-      for (const entry of entries) {
-        if (entry.name.startsWith('.')) continue
-        const rel = prefix.length > 0 ? prefix + '/' + entry.name : entry.name
-        if (entry.isDirectory()) await walk(join(dir, entry.name), rel)
-        else if (entry.isFile()) files.push(rel)
-      }
-    }
-    await walk(templateDir, '')
-    if (files.length === 0) return ''
-    files.sort()
-    const hash = createHash('sha256')
-    for (const rel of files) {
-      let bytes
-      try {
-        bytes = await readFile(join(templateDir, rel))
-      } catch {
-        continue
-      }
-      hash.update(rel + '\u0000')
-      hash.update(bytes)
-      hash.update('\u0000')
-    }
-    return hash.digest('hex')
-  }
-
-  /**
-   * Copy the package templates into <dataDir>/skills. First run takes all of
-   * them; every later run fills only what is missing. An existing directory is
-   * never opened for writing, so a user's edit always survives.
-   *
-   * Each copy lands in a dot-prefixed staging directory and is renamed into
-   * place, so an interrupted run can never leave a half-written skill that the
-   * next run would then treat as "already there".
-   *
-   * Returns { ok, seeded, skipped, failed }: names seeded this run, names left
-   * alone because they already exist, and { name, reason } for what could not
-   * be copied. ok is false only when something failed.
-   */
-  async function seed(seedOptions = {}) {
-    void seedOptions
-    const result = { ok: false, seeded: [], skipped: [], failed: [] }
-    let entries
-    try {
-      entries = await readdir(templateDir, { withFileTypes: true })
-    } catch (error) {
-      const reason = '模板目录读不到 (' + String((error && error.message) || error) + ')'
-      warn('seed: ' + reason + ' ' + templateDir)
-      result.failed.push({ name: '', reason })
-      return result
-    }
-    try {
-      await mkdir(skillsDir, { recursive: true })
-    } catch (error) {
-      const reason = '技能目录建不出来 (' + String((error && error.message) || error) + ')'
-      warn('seed: ' + reason + ' ' + skillsDir)
-      result.failed.push({ name: '', reason })
-      return result
-    }
-
-    // A factory skill counts as present when some folder in the data dir already
-    // declares that name in its SKILL.md: a renamed folder is still the same
-    // skill, and copying the template again would list one name twice.
-    const declaredNames = new Map()
-    try {
-      for (const dirEntry of await readdir(skillsDir, { withFileTypes: true })) {
-        if (dirEntry.name.startsWith('.')) continue
-        if (!(await isSkillDirectory(dirEntry))) continue
-        const mdPath = await entryFileOf(dirEntry.name, join(skillsDir, dirEntry.name))
-        if (!mdPath) continue
-        try {
-          const parsed = parseSkillDocument(await readFile(mdPath, 'utf8'))
-          const declared = parsed && frontField(parsed.front, 'name')
-          if (isValidSkillName(declared) && !declaredNames.has(declared)) {
-            declaredNames.set(declared, dirEntry.name)
-          }
-        } catch {
-          // 读不出来的目录不参与判重：它是坏技能，不是「已经有」的技能。
-        }
-      }
-    } catch {
-      declaredNames.clear()
-    }
-
-    for (const entry of entries) {
-      const name = entry.name
-      if (name.startsWith('.')) continue
-      if (!(await isSkillDirectory(entry, templateDir))) continue
-      const target = join(skillsDir, name)
-      if (await occupied(target)) {
-        result.skipped.push(name)
-        continue
-      }
-      if (declaredNames.has(name)) {
-        // 已经有一份改了目录名的同名技能：补第二份就会在面板上出现两行。
-        warn('seed: ' + name + ' 已由目录「' + declaredNames.get(name) + '」提供，跳过复制')
-        result.skipped.push(name)
-        continue
-      }
-      // Never land something the scanner would refuse anyway: an unparsable or
-      // misnamed template would only sit in the data dir unlistable.
-      const check = await readSkillDir(name, templateDir, true)
-      if (!check || !check.ok) {
-        result.failed.push({ name, reason: (check && check.reason) || '模板不合规' })
-        continue
-      }
-      const staging = join(skillsDir, '.' + name + '.' + Math.random().toString(36).slice(2, 8) + '.seed')
-      try {
-        await copyTree(join(templateDir, name), staging)
-        await rename(staging, target)
-        result.seeded.push(name)
-      } catch (error) {
-        await rm(staging, { recursive: true, force: true }).catch(() => {})
-        const reason = String((error && error.message) || error)
-        warn('seed: 复制 ' + name + ' 失败 ' + reason)
-        result.failed.push({ name, reason })
-      }
-    }
-
-    result.ok = result.failed.length === 0
-
-    // Record what the package shipped: the seeded names (list() turns them into
-    // source: 'bundled') plus a fingerprint of the template set itself. Written
-    // only when something actually changed, so a quiet restart leaves the file
-    // alone. 'hidden' and any other field the user's state grew are preserved.
-    const fingerprint = await templateFingerprint()
-    const state = await readState()
-    const previous = stringList(state.seeded)
-    const merged = previous.slice()
-    for (const name of result.seeded) {
-      if (!merged.includes(name)) merged.push(name)
-    }
-    merged.sort()
-    const seededChanged = merged.length !== previous.length || merged.some((name, index) => name !== previous[index])
-    const stampChanged = state.seedFingerprint !== fingerprint || state.seedVersion !== SEED_VERSION
-    if (fingerprint.length > 0 && (seededChanged || stampChanged)) {
-      try {
-        await writeState({ ...state, seeded: merged, seedVersion: SEED_VERSION, seedFingerprint: fingerprint })
-      } catch (error) {
-        const reason = 'state.json 写不进去 (' + String((error && error.message) || error) + ')'
-        warn('seed: ' + reason)
-        result.failed.push({ name: SKILLS_DIR, reason })
-        result.ok = false
-      }
-    }
-
-    return result
-  }
-
-  /* ------------------------------------------------------------- arrive --- */
 
   /** Is there a SKILL.md at <skillsDir>/<name>/? The folder layout stays in here. */
   async function has(name) {
@@ -729,28 +470,14 @@ export function createDeck(options = {}) {
   }
 
   /**
-   * The one seed this deck performs in this process, for anyone who has to wait
-   * for it. The host calls it at startup; GET /list awaits it before reading, so
-   * the very first request can never read a list the seed has not filled
-   * yet, and every call after the first gets the same promise instead of a
-   * second pass over the templates. It never rejects: a broken template set
-   * resolves with its own failed receipt, because the thing waiting on it is a
-   * list request and a list must not be held hostage by the seed.
+   * 纯目录模型下没有启动播种：ready() 退化为一个已完成的 promise，调用方
+   * （宿主启动与 GET /list）的等待语义保持不变。
    */
-  let seedRun = null
   function ready() {
-    if (seedRun) return seedRun
-    seedRun = Promise.resolve()
-      .then(() => seed())
-      .catch((error) => {
-        const reason = messageOf(error)
-        warn('seed: ' + reason)
-        return { ok: false, seeded: [], skipped: [], failed: [{ name: '', reason }] }
-      })
-    return seedRun
+    return Promise.resolve()
   }
 
-  return { list, overview, get, seed, ready, has, setHidden, hidden, panel, savePanel, dataDir, skillsDir, statePath, templateDir }
+  return { list, overview, get, ready, has, setHidden, hidden, panel, savePanel, dataDir, skillsDir, statePath }
 }
 
 /** The DSH skills-service provider this deck answers with. */

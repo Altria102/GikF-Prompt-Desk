@@ -431,40 +431,6 @@ async function resetDesktop(client) {
 
 /* -------------------------------------------------------------------- tests --- */
 
-test('来源徽章三态：origin 分「出厂 / 出厂·已改 / 自定义」，缺 origin 时按 source 兜底', async () => {
-  const dom = installDom()
-  try {
-    const client = await loadClient()
-    const row = (name, extra) => Object.assign({}, SKILL_ENTRY, { name, description: name, order: 1 }, extra)
-    answerWith(Object.assign({}, EMPTY_LIST, {
-      skills: [
-        row('shipped-skill', { origin: 'bundled' }),
-        row('edited-skill', { origin: 'edited' }),
-        row('my-skill', { origin: 'custom' }),
-        // 老载荷：只说 source，不说 origin —— 徽章仍要画得出来。
-        row('legacy-skill', { origin: undefined, source: 'bundled' }),
-      ],
-    }))
-    const host = makeHost()
-    client.apply(host.ctx)
-
-    const pane = host.slot('sidebar.right.pane.tab', 'altria-prompt-deck:tab')
-    const harness = harnessFor()
-    harness.mount(pane.renderer, { sid: 'session-1' })
-    await harness.settle()
-
-    const chips = harness.match(
-      (node) => node.props && /插件自带模板|出厂模板|自己放进数据目录/.test(String(node.props.title || '')),
-    )
-    const words = chips.map((node) => harness.text(node.children)).sort()
-    // 三态各一枚；老载荷按 source 兜底成「出厂」，不把 source 原样吐出来。
-    assert.deepEqual(words, ['出厂', '出厂', '出厂·已改', '自定义'])
-    assert.doesNotMatch(harness.text(), /custom\b/)
-    host.disposeAll()
-  } finally {
-    dom.restore()
-  }
-})
 
 test('右栏页签里分「技能」「设置」两页，设置页就是设置分区那一个', async () => {
   const dom = installDom()
@@ -491,7 +457,7 @@ test('右栏页签里分「技能」「设置」两页，设置页就是设置�
     await harness.click('设置')
     const afterSwitch = harness.text()
     assert.match(afterSwitch, /数据目录/)
-    assert.match(afterSwitch, /恢复出厂模板/)
+    assert.doesNotMatch(afterSwitch, /恢复出厂模板/)
     const tabsAfter = harness.match((node) => node.props.role === 'tab')
     assert.equal(tabsAfter[1].props['aria-selected'], true)
 
@@ -519,7 +485,7 @@ test('设置页仍然同时注册在 DSH 设置的插件分区里', async () => 
 
     const page = harness.text()
     assert.match(page, /数据目录/)
-    assert.match(page, /恢复出厂模板/)
+    assert.doesNotMatch(page, /恢复出厂模板/)
     host.disposeAll()
   } finally {
     dom.restore()

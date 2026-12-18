@@ -1,25 +1,22 @@
 /**
- * HTTP layer of the Altria prompt deck.
+ * HTTP layer of the GikF prompt deck.
  *
  * Split out of index.js so it can be imported by `node --test` without the DSH
  * runtime: this module depends on nothing but node builtins and the deck.
  *
- * Four routes — two read, two write:
+ * Routes — three read, three write:
  *   GET  /api/altria-prompt-deck/list                   everything the pane draws
  *   GET  /api/altria-prompt-deck/check?name=<skill>     is this skill's body readable,
  *                                                       and what exactly does a click insert
+ *   GET  /api/altria-prompt-deck/detail?name=<skill>    one skill's SKILL.md for the sheet
  *   POST /api/altria-prompt-deck/hidden                 switch one skill off or on:
  *                                                       { name, hidden } → { ok, hidden, skills }
- *   POST /api/altria-prompt-deck/restore                refill missing factory templates only:
- *                                                       → { ok, seeded, skipped, failed, skills }
+ *   POST /api/altria-prompt-deck/panel                  groups + per-skill notes bookkeeping
+ *   POST /api/altria-prompt-deck/open-dir               open a deck-owned directory in the file manager
  *
  * The hidden route only ever touches the hidden list in state.json. A skill that
  * is switched off keeps its folder and its bytes; it merely stops being listed
  * and stops resolving, which is what makes "关掉 ≠ 删除" true rather than a slogan.
- *
- * The restore route adds files and never overwrites one: it is deck.seed() and
- * nothing else, so a deleted factory skill comes back while an edited one and a
- * hand-made one are left exactly as they are.
  *
  * The check route exists so a click can fail *before* it touches the composer:
  * a skill whose SKILL.md is gone (deleted, hidden, renamed) gets a readable
@@ -34,7 +31,6 @@ import { isValidSkillName, messageOf } from './deck.js'
 export const LIST_PATH = '/api/altria-prompt-deck/list'
 export const CHECK_PATH = '/api/altria-prompt-deck/check'
 export const HIDDEN_PATH = '/api/altria-prompt-deck/hidden'
-export const RESTORE_PATH = '/api/altria-prompt-deck/restore'
 export const PANEL_PATH = '/api/altria-prompt-deck/panel'
 export const DETAIL_PATH = '/api/altria-prompt-deck/detail'
 export const OPEN_DIR_PATH = '/api/altria-prompt-deck/open-dir'
@@ -49,11 +45,8 @@ const MAX_BODY_BYTES = 64 * 1024
 /* ------------------------------------------------------------ responses --- */
 
 /**
- * Wait for the process-wide seed if this deck reports one, and never let it hold
- * a request: deck.ready() is documented to resolve even when seeding fails, and
- * this catch is the belt for a deck whose promise rejects anyway. A request that
- * arrives before the seed has finished must answer from what is on disk now, not
- * hang until the disk is done.
+ * Await the deck's ready() so a caller never races startup. 纯目录模型下
+ * ready() 立即完成；这个等待壳保留，调用方语义不变。
  */
 async function settled(deck) {
   if (!deck || typeof deck.ready !== 'function') return
@@ -147,9 +140,9 @@ async function probeSkillsDir(skillsDir) {
 export async function buildListPayload(deck) {
   const payload = { ok: true, skills: [], hiddenSkills: [], skipped: [], dataDir: deck.dataDir, skillsDir: deck.skillsDir, hidden: [] }
 
-  // A first request can arrive before the seed has filled the directory. Waiting for
-  // it here is what makes "第一次 GET /list 就是三个技能" true by construction
-  // rather than by luck.
+  // A first request races nothing now: ready() 立即完成（纯目录模型），等待壳保留以维持调用方语义。
+  // 原注释描述的播种竞态已随种子机制删除。
+  
   await settled(deck)
 
   let entries = []
@@ -286,7 +279,6 @@ export async function buildCheckPayload(deck, rawName) {
       invocation: invocationFor(name),
       description: typeof entry.description === 'string' ? entry.description : '',
       source: typeof entry.source === 'string' ? entry.source : '',
-      origin: typeof entry.origin === 'string' ? entry.origin : '',
       // Body size, so the pane can say "读到了" without shipping the body itself.
       chars: content.length,
     },
@@ -334,7 +326,6 @@ async function buildDetailPayload(deck, name) {
       name,
       description: typeof entry.description === 'string' ? entry.description : '',
       source: typeof entry.source === 'string' ? entry.source : '',
-      origin: typeof entry.origin === 'string' ? entry.origin : '',
       chars: content.length,
       truncated,
       body: truncated ? content.slice(0, DETAIL_MAX_CHARS) : content,
@@ -520,73 +511,6 @@ function hiddenHandler(deck) {
   }
 }
 
-/* -------------------------------------------------------------- restore --- */
-
-/**
- * What POST /restore answers with, decided without any HTTP involved:
- *   { status, payload }.
- *
- * The whole body of this route is "call the one function that only fills gaps".
- * deck.seed() copies a package template into the data dir *only when nothing
- * already sits at that name*, so restoring cannot overwrite an edited skill and
- * cannot touch a hand-made one — those two guarantees live in deck.js, and this
- * route deliberately re-implements none of them.
- *
- * The seed result rides back verbatim (ok / seeded / skipped / failed, failed
- * carrying { name, reason } per entry) and the re-scanned list is appended, so
- * the pane repaints from the same response instead of racing a second read.
- * A failed re-scan leaves `skills` out rather than inventing an empty list:
- * "还没有" and "不知道" are different answers.
- */
-export async function buildRestorePayload(deck) {
-  if (!deck || typeof deck.seed !== 'function') {
-    return {
-      status: 500,
-      payload: {
-        ok: false,
-        error: { code: 'seed-unavailable', message: '这个 deck 没有恢复出厂的入口：deck.seed 不可用' },
-      },
-    }
-  }
-
-  // Let the startup seed finish first: two seed runs at once would race the same
-  // staging directories, and the second one is what this route was asked for.
-  await settled(deck)
-
-  // A throw here is a real fault (unreadable template dir is already folded into
-  // failed by deck.js) and belongs to the 500 guard.
-  const result = await deck.seed()
-  const payload = result && typeof result === 'object' && !Array.isArray(result)
-    ? { ...result }
-    : {
-        ok: false,
-        seeded: [],
-        skipped: [],
-        failed: [{ name: '', reason: 'seed() 没有返回结果对象' }],
-      }
-
-  try {
-    payload.skills = await deck.list()
-  } catch {
-    // The restore already happened; the pane's own 刷新 can retry the scan.
-  }
-  return { status: 200, payload }
-}
-
-function restoreHandler(deck) {
-  return async (req, res) => {
-    // This route takes no parameters. The body is still drained so a keep-alive
-    // connection is not left half-read — and an oversized one is ignored rather
-    // than turned into a refusal, because nothing in it could change the outcome.
-    try {
-      await readBody(req)
-    } catch {
-      /* unreadable body: still restore, it has nothing to say about it */
-    }
-    const result = await buildRestorePayload(deck)
-    sendJson(res, result.status, result.payload)
-  }
-}
 
 /* --------------------------------------------------------------- routes --- */
 
@@ -674,7 +598,6 @@ export function applyWebRoutes(scope, deck) {
   mount(DETAIL_PATH, allowGet(detailHandler(deck)), 'altria-prompt-deck: detail route')
   mount(HIDDEN_PATH, allowPost(hiddenHandler(deck)), 'altria-prompt-deck: hidden route')
   mount(PANEL_PATH, allowPost(panelHandler(deck)), 'altria-prompt-deck: panel route')
-  mount(RESTORE_PATH, allowPost(restoreHandler(deck)), 'altria-prompt-deck: restore route')
   mount(OPEN_DIR_PATH, allowPost(openDirHandler(deck)), 'altria-prompt-deck: open-dir route')
   return disposers
 }
