@@ -34,6 +34,7 @@ export const HIDDEN_PATH = '/api/altria-prompt-deck/hidden'
 export const PANEL_PATH = '/api/altria-prompt-deck/panel'
 export const DETAIL_PATH = '/api/altria-prompt-deck/detail'
 export const OPEN_DIR_PATH = '/api/altria-prompt-deck/open-dir'
+export const USAGE_PATH = '/api/altria-prompt-deck/usage'
 
 /**
  * Cap on a request body. The biggest legitimate body here is a skill name plus a
@@ -138,7 +139,7 @@ async function probeSkillsDir(skillsDir) {
  * draw a readable notice instead of a blank screen.
  */
 export async function buildListPayload(deck) {
-  const payload = { ok: true, skills: [], hiddenSkills: [], skipped: [], dataDir: deck.dataDir, skillsDir: deck.skillsDir, hidden: [] }
+  const payload = { ok: true, skills: [], hiddenSkills: [], skipped: [], dataDir: deck.dataDir, skillsDir: deck.skillsDir, hidden: [], usage: {} }
 
   // A first request races nothing now: ready() 立即完成（纯目录模型），等待壳保留以维持调用方语义。
   // 原注释描述的播种竞态已随种子机制删除。
@@ -147,6 +148,7 @@ export async function buildListPayload(deck) {
 
   let entries = []
   let names = []
+  let usageMap = {}
   let skipped = []
   let panelState = { groups: [], skills: {} }
   if (typeof deck.overview === 'function') {
@@ -165,6 +167,8 @@ export async function buildListPayload(deck) {
       : []
     skipped = Array.isArray(seen && seen.skipped) ? seen.skipped : []
     if (seen && seen.panel) panelState = seen.panel
+    if (seen && seen.usage && typeof seen.usage === 'object') usageMap = seen.usage
+    if (seen && seen.usage && typeof seen.usage === 'object') usageMap = seen.usage
   } else {
     // An older deck: names and the visible list only.
     try {
@@ -187,6 +191,8 @@ export async function buildListPayload(deck) {
   payload.hidden = names
   payload.skipped = skipped
   payload.panel = panelState
+  // 用量数据随列表一次带回：没记录的技能缺席，「没用过」由客户端推断。
+  payload.usage = usageMap
 
   // Both halves in one round trip: the pane draws 已启用 and 已关闭 side by side,
   // so the switched-off rows need their own entries, not just their names.
@@ -523,6 +529,45 @@ function hiddenHandler(deck) {
  * Windows, `open <dir>` on macOS, `xdg-open <dir>` on Linux — spawned detached,
  * so a slow file manager never holds the HTTP response.
  */
+/* --------------------------------------------------------------- usage --- */
+
+/**
+ * POST { name } — 记一次真实插入。名字必须在 deck 名单内：不存在 404，非法名
+ * 400。计数只增不减，lastUsed 覆盖为当下。这个写入是 side effect 的记账，
+ * 与技能文件无关。
+ */
+function usageHandler(deck) {
+  return async (req, res) => {
+    const body = await readBody(req)
+    let name = ''
+    try {
+      const parsed = JSON.parse(String(body || '{}'))
+      if (typeof parsed.name === 'string') name = parsed.name
+    } catch {
+      /* malformed body answers below */
+    }
+    if (!isValidSkillName(name)) {
+      sendJson(res, 400, { ok: false, error: { code: 'bad-name', message: '缺少合法的技能名' } })
+      return
+    }
+    let known = false
+    try {
+      known = typeof deck.has === 'function' ? await deck.has(name) : false
+    } catch {
+      known = false
+    }
+    if (!known) {
+      sendJson(res, 404, { ok: false, error: { code: 'unknown-skill', message: '没有这个技能：' + name } })
+      return
+    }
+    try {
+      await deck.recordUsage(name)
+      sendJson(res, 200, { ok: true })
+    } catch (error) {
+      sendJson(res, 500, { ok: false, error: { code: 'usage-failed', message: messageOf(error) } })
+    }
+  }
+}
 function openDirHandler(deck) {
   return async (req, res) => {
     const body = await readBody(req)
@@ -599,6 +644,7 @@ export function applyWebRoutes(scope, deck) {
   mount(HIDDEN_PATH, allowPost(hiddenHandler(deck)), 'altria-prompt-deck: hidden route')
   mount(PANEL_PATH, allowPost(panelHandler(deck)), 'altria-prompt-deck: panel route')
   mount(OPEN_DIR_PATH, allowPost(openDirHandler(deck)), 'altria-prompt-deck: open-dir route')
+  mount(USAGE_PATH, allowPost(usageHandler(deck)), 'altria-prompt-deck: usage route')
   return disposers
 }
 

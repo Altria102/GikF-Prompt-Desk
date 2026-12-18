@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CHECK_PATH, DETAIL_PATH, HIDDEN_PATH, LIST_PATH, OPEN_DIR_PATH, PANEL_PATH, applyWebRoutes } from '../routes.js'
+import { CHECK_PATH, DETAIL_PATH, HIDDEN_PATH, LIST_PATH, OPEN_DIR_PATH, PANEL_PATH, USAGE_PATH, applyWebRoutes } from '../routes.js'
 import { createDeck } from '../deck.js'
 
 /**
@@ -100,9 +100,9 @@ test('路由前缀统一：列表与校验都在 /api/altria-prompt-deck/ 下', 
   applyWebRoutes(host.scope, makeDeck())
   assert.deepEqual(
     [...host.routes.keys()].sort(),
-    [CHECK_PATH, DETAIL_PATH, HIDDEN_PATH, LIST_PATH, OPEN_DIR_PATH, PANEL_PATH].sort(),
+    [CHECK_PATH, DETAIL_PATH, HIDDEN_PATH, LIST_PATH, OPEN_DIR_PATH, PANEL_PATH, USAGE_PATH].sort(),
   )
-  for (const path of [LIST_PATH, CHECK_PATH, HIDDEN_PATH, PANEL_PATH, DETAIL_PATH, OPEN_DIR_PATH]) {
+  for (const path of [LIST_PATH, CHECK_PATH, HIDDEN_PATH, PANEL_PATH, DETAIL_PATH, OPEN_DIR_PATH, USAGE_PATH]) {
     assert.ok(path.startsWith('/api/altria-prompt-deck/'), path)
   }
 })

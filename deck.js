@@ -150,7 +150,8 @@ export function createDeck(options = {}) {
 
   async function writeState(state) {
     await mkdir(dataDir, { recursive: true })
-    await writeFile(statePath, JSON.stringify(state, null, 2) + '\n', 'utf8')
+    const { seeded, seedVersion, seedFingerprint, ...clean } = state || {}
+    await writeFile(statePath, JSON.stringify(clean, null, 2) + '\n', 'utf8')
   }
 
   /** Names on the hidden list; switching a skill off never moves a file. */
@@ -215,6 +216,48 @@ export function createDeck(options = {}) {
     const clean = normalizePanel(next)
     await writeState({ ...state, panel: clean })
     return clean
+  }
+
+  /* ------------------------------------------------------------- usage --- */
+
+  /**
+   * Per-skill usage counters: count + lastUsed. 只为真实发生过的插入记账——
+   * 数据从 side write 进 state.json，读列表时随 overview 带回。没记录的技能
+   * 不出现在映射里（「没用过」是客户端由缺席推断的，不占存储）。
+   */
+  function normalizeUsage(raw) {
+    const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+    const out = {}
+    for (const name of Object.keys(value)) {
+      const entry = value[name]
+      if (!entry || typeof entry !== 'object') continue
+      const count = Number(entry.count)
+      const lastUsed = typeof entry.lastUsed === 'string' ? entry.lastUsed : ''
+      if (!Number.isFinite(count) || count <= 0) continue
+      out[name] = { count: Math.floor(count), lastUsed }
+    }
+    return out
+  }
+
+  /** 纯读：一个技能的用量，没有记录就是 { count: 0, lastUsed: '' }。 */
+  async function usageOf(name) {
+    const usage = normalizeUsage((await readState()).usage)
+    const hit = usage[name]
+    return hit ? { count: hit.count, lastUsed: hit.lastUsed } : { count: 0, lastUsed: '' }
+  }
+
+  /** 记一次真实插入：count +1，lastUsed 刷成当下。未知名抛错。 */
+  async function recordUsage(name) {
+    const target = typeof name === 'string' ? name.trim() : ''
+    if (!isValidSkillName(target) || !(await has(target))) {
+      throw new Error('recordUsage：没有这个技能「' + String(target || '') + '」')
+    }
+    const state = await readState()
+    const usage = normalizeUsage(state.usage)
+    const hit = usage[target] || { count: 0, lastUsed: '' }
+    usage[target] = { count: hit.count + 1, lastUsed: new Date().toISOString() }
+    await writeState({ ...state, usage })
+    return usage[target]
   }
 
   /* -------------------------------------------------------------- scan --- */
@@ -419,7 +462,7 @@ export function createDeck(options = {}) {
       listed.set(skill.name, skill.directory)
       entries.push(toEntry(skill))
     }
-    return { entries, hidden, skipped, panel: normalizePanel(state.panel) }
+    return { entries, hidden, skipped, panel: normalizePanel(state.panel), usage: normalizeUsage(state.usage) }
   }
 
   /** Skills in display order. Switched-off ones are dropped unless asked for. */
@@ -477,7 +520,7 @@ export function createDeck(options = {}) {
     return Promise.resolve()
   }
 
-  return { list, overview, get, ready, has, setHidden, hidden, panel, savePanel, dataDir, skillsDir, statePath }
+  return { list, overview, get, ready, has, setHidden, hidden, panel, savePanel, recordUsage, usageOf, dataDir, skillsDir, statePath }
 }
 
 /** The DSH skills-service provider this deck answers with. */
