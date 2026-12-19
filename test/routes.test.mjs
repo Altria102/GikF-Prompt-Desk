@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CHECK_PATH, DETAIL_PATH, HIDDEN_PATH, LIST_PATH, OPEN_DIR_PATH, PANEL_PATH, RESTORE_PATH, applyWebRoutes } from '../routes.js'
+import { CHECK_PATH, COPY_SKILL_PATH, DETAIL_PATH, HIDDEN_PATH, LIST_PATH, OPEN_DIR_PATH, PANEL_PATH, SAVE_SKILL_PATH, USAGE_PATH, applyWebRoutes } from '../routes.js'
 import { createDeck } from '../deck.js'
 
 /**
@@ -100,9 +100,9 @@ test('路由前缀统一：列表与校验都在 /api/altria-prompt-deck/ 下', 
   applyWebRoutes(host.scope, makeDeck())
   assert.deepEqual(
     [...host.routes.keys()].sort(),
-    [CHECK_PATH, DETAIL_PATH, HIDDEN_PATH, LIST_PATH, OPEN_DIR_PATH, PANEL_PATH, RESTORE_PATH].sort(),
+    [CHECK_PATH, COPY_SKILL_PATH, DETAIL_PATH, HIDDEN_PATH, LIST_PATH, OPEN_DIR_PATH, PANEL_PATH, SAVE_SKILL_PATH, USAGE_PATH].sort(),
   )
-  for (const path of [LIST_PATH, CHECK_PATH, HIDDEN_PATH, RESTORE_PATH, PANEL_PATH, DETAIL_PATH, OPEN_DIR_PATH]) {
+  for (const path of [LIST_PATH, CHECK_PATH, HIDDEN_PATH, PANEL_PATH, DETAIL_PATH, OPEN_DIR_PATH, USAGE_PATH, SAVE_SKILL_PATH, COPY_SKILL_PATH]) {
     assert.ok(path.startsWith('/api/altria-prompt-deck/'), path)
   }
 })
@@ -115,7 +115,7 @@ test('列表返回 ok:true、dataDir、skillsDir，且 items 原样来自 deck.l
     const first = {
       name: 'krea2-portrait-prompt',
       description: 'Krea 2 人像提示词',
-      source: 'bundled',
+      source: 'custom',
       order: 2,
       invocation: { modelInvocable: true, userInvocable: true },
     }
@@ -266,7 +266,7 @@ function deckWithSkill(name = 'krea2-portrait-prompt', content = '# Krea 2 人�
     get: async (candidate) => {
       calls.push(candidate)
       if (candidate !== name) return undefined
-      return { name, description: 'Krea 2 人像提示词', source: 'bundled', origin: 'bundled', content }
+      return { name, description: 'Krea 2 人像提示词', source: 'custom', origin: 'bundled', content }
     },
   }
 }
@@ -294,8 +294,8 @@ test('技能存在：ok:true，invocation 是斜杠指令，名字与注册名�
   // 指令形式是斜杠命令「/注册名」加一个换行，不是拿正文拼自然语言。
   assert.equal(payload.invocation, '/krea2-portrait-prompt' + '\n')
   assert.equal(payload.description, 'Krea 2 人像提示词')
-  assert.equal(payload.source, 'bundled')
-  assert.equal(payload.origin, 'bundled')
+  assert.equal(payload.source, 'custom')
+  assert.equal(payload.origin, undefined)
   assert.equal(payload.chars, '# Krea 2 人像提示词\n\n正文…'.length)
   // 只读：只问了一次 deck.get，没有别的动作。
   assert.deepEqual(deck.calls, ['krea2-portrait-prompt'])
@@ -674,174 +674,21 @@ test('列表 payload 带上隐藏名单（其余字段照旧），面板才能�
 })
 
 
-/* ------------------------------------------------------- restore route --- */
-
-/** A POST to the restore route, with the small JSON body the pane really sends. */
-function restoreReq(method = 'POST') {
-  return makeReq(method, RESTORE_PATH)
-}
-
-/** Drive the restore handler on a deck, with an already-registered stub host. */
-async function callRestore(deck, method = 'POST') {
-  return callWith(deck, restoreReq(method), RESTORE_PATH)
-}
-
-test('恢复路由注册在约定路径上，kind 是 exact', () => {
-  const entry = mount(makeDeck({ seed: async () => ({ ok: true, seeded: [], skipped: [], failed: [] }) }), RESTORE_PATH)
-  assert.equal(entry.path, RESTORE_PATH)
-  assert.equal(entry.kind, 'exact')
-  assert.equal(typeof entry.handler, 'function')
-  assert.equal(RESTORE_PATH, '/api/altria-prompt-deck/restore')
-})
-
-test('恢复路由只放 POST：GET/HEAD/PUT/DELETE 回 405，allow 只有 POST', async () => {
-  let seedCalls = 0
-  const deck = makeDeck({
-    seed: async () => {
-      seedCalls += 1
-      return { ok: true, seeded: [], skipped: [], failed: [] }
-    },
-  })
-  for (const method of ['GET', 'HEAD', 'PUT', 'DELETE']) {
-    const res = await callRestore(deck, method)
-    assert.equal(res.status, 405, method)
-    assert.equal(res.headers.allow, 'POST')
-    assert.equal(res.headers['cache-control'], 'no-store')
-    const payload = JSON.parse(res.body)
-    assert.equal(payload.ok, false)
-    assert.equal(payload.error.code, 'method-not-allowed')
-  }
-  // 一次都没跑到播种：405 是拒绝，不是失败的恢复。
-  assert.equal(seedCalls, 0)
-})
-
-test('恢复把 seed() 的结果原样带回，再附上刷新后的列表', async () => {
-  const seedResult = { ok: true, seeded: ['krea2-portrait-prompt'], skipped: ['mohe-moss'], failed: [] }
-  const refreshed = [
-    { name: 'krea2-portrait-prompt', source: 'bundled' },
-    { name: 'mohe-moss', source: 'bundled' },
-  ]
-  let seedCalls = 0
-  const deck = makeDeck({
-    seed: async () => {
-      seedCalls += 1
-      return seedResult
-    },
-    list: async () => refreshed,
-  })
-
-  const res = await callRestore(deck)
-  assert.equal(res.status, 200)
-  assert.equal(res.ended, true)
-  assert.equal(res.headers['cache-control'], 'no-store')
-  assert.ok(String(res.headers['content-type']).includes('application/json'))
-
-  // 只有约定的四类字段加一张刷新后的列表，没有第二套命名的影子字段。
-  assert.deepEqual(JSON.parse(res.body), {
-    ok: true,
-    seeded: ['krea2-portrait-prompt'],
-    skipped: ['mohe-moss'],
-    failed: [],
-    skills: refreshed,
-  })
-  assert.equal(seedCalls, 1)
-})
-
-test('恢复失败时 ok:false 与 failed 逐条带回名字和原因，不抹平成成功', async () => {
-  const seedResult = {
-    ok: false,
-    seeded: [],
-    skipped: [],
-    failed: [
-      { name: 'broken-skill', reason: '模板不合规，见上一行 warn' },
-      { name: 'locked-skill', reason: 'EACCES: permission denied' },
-    ],
-  }
-  const deck = makeDeck({ seed: async () => seedResult, list: async () => [] })
-
-  const res = await callRestore(deck)
-  assert.equal(res.status, 200)
-  const payload = JSON.parse(res.body)
-  assert.equal(payload.ok, false)
-  assert.deepEqual(payload.failed, seedResult.failed)
-  assert.deepEqual(payload.failed.map((item) => item.name), ['broken-skill', 'locked-skill'])
-})
-
-test('刷新列表自己失败时，恢复的真实结果照样带回，不谎报列表', async () => {
-  const seedResult = { ok: true, seeded: ['krea2-portrait-prompt'], skipped: [], failed: [] }
-  const deck = makeDeck({
-    seed: async () => seedResult,
-    list: async () => {
-      throw new Error('扫目录时炸了')
-    },
-  })
-
-  const res = await callRestore(deck)
-  assert.equal(res.status, 200)
-  const payload = JSON.parse(res.body)
-  assert.equal(payload.ok, true)
-  assert.deepEqual(payload.seeded, ['krea2-portrait-prompt'])
-  assert.deepEqual(payload.skipped, [])
-  assert.deepEqual(payload.failed, [])
-  // 没有列表可给时宁可空着，也不编一张假的列表。
-  assert.equal(payload.skills, undefined)
-})
-
-test('deck 没有 seed 能力时回 500 seed-unavailable，不假装恢复成功', async () => {
-  const deck = makeDeck()
-  const res = await callRestore(deck)
-
-  assert.equal(res.status, 500)
-  assert.equal(res.ended, true)
-  const payload = JSON.parse(res.body)
-  assert.equal(payload.ok, false)
-  assert.equal(payload.error.code, 'seed-unavailable')
-  assert.equal(payload.seeded, undefined)
-})
-
-test('deck.seed 抛错时收成 500 JSON，请求不挂住', async () => {
-  const deck = makeDeck({
-    seed: async () => {
-      throw new Error('复制时炸了')
-    },
-  })
-  const res = await callRestore(deck)
-
-  assert.equal(res.status, 500)
-  assert.equal(res.ended, true)
-  const payload = JSON.parse(res.body)
-  assert.equal(payload.ok, false)
-  assert.match(payload.error.message, /复制时炸了/)
-})
-
-
-/* --------------------------------------- restore against the real deck --- */
-
 /** A SKILL.md that the scanner accepts: frontmatter name/description, then a body. */
 function skillDoc(name, description, body = '这一行是正文。') {
   return '---\nname: ' + name + '\ndescription: ' + description + '\n---\n# 正文\n\n' + body + '\n'
 }
 
-/** Write one factory template under <root>/templates/<name>. */
-async function putTemplate(root, name, description, body) {
-  const dir = join(root, 'templates', name)
-  await mkdir(dir, { recursive: true })
-  const text = skillDoc(name, description, body)
-  await writeFile(join(dir, 'SKILL.md'), text, 'utf8')
-  return text
-}
-
-/** A real deck over a throwaway root, with templates at <root>/templates. */
+/** A real deck over a throwaway root. */
 function templateDeck(root) {
-  return createDeck({ dataDir: root, templateDir: join(root, 'templates'), logger: { warn() {} } })
+  return createDeck({ dataDir: root, logger: { warn() {} } })
 }
 
 test('重新扫描就是重新 GET /list：新建与删掉的技能立刻反映，不留缓存', async () => {
   const root = await makeRoot()
   try {
-    await putTemplate(root, 'alpha', '出厂技能 A')
+    await putSkill(root, 'alpha', '技能 A')
     const deck = templateDeck(root)
-    await deck.seed()
 
     const first = JSON.parse((await call(deck, 'GET', LIST_PATH, LIST_PATH)).body)
     assert.deepEqual(first.skills.map((skill) => skill.name), ['alpha'])
@@ -857,101 +704,6 @@ test('重新扫描就是重新 GET /list：新建与删掉的技能立刻反映�
     await rm(root, { recursive: true, force: true })
   }
 })
-
-test('删掉一个出厂技能后恢复出厂：它被补回来，正文与模板逐字节一致', async () => {
-  const root = await makeRoot()
-  try {
-    const templateText = await putTemplate(root, 'alpha', '出厂技能 A', '# 出厂正文')
-    await putTemplate(root, 'beta', '出厂技能 B')
-    const deck = templateDeck(root)
-    // 插件已经启动过：本次进程的播种跑完了，这正是用户点「恢复出厂」时所处的状态。
-    // 用 ready() 而不是裸 seed()，是因为 /list 会等这个 promise —— 播种跑完之前
-    // 删掉的文件会被下一个列表请求顺手补回来，那就测不到恢复出厂本身了。
-    await deck.ready()
-
-    const target = join(root, 'skills', 'alpha')
-    await rm(target, { recursive: true, force: true })
-    const before = JSON.parse((await call(deck, 'GET', LIST_PATH, LIST_PATH)).body)
-    assert.deepEqual(before.skills.map((skill) => skill.name), ['beta'])
-
-    const res = await callRestore(deck)
-    assert.equal(res.status, 200)
-    const payload = JSON.parse(res.body)
-    assert.equal(payload.ok, true)
-    assert.deepEqual(payload.seeded, ['alpha'])
-    assert.deepEqual(payload.skipped, ['beta'])
-    assert.deepEqual(payload.failed, [])
-
-    // 文件真的回来了，内容就是模板那一份。
-    const restored = await readFile(join(target, 'SKILL.md'), 'utf8')
-    assert.equal(restored, templateText)
-    // 列表也是恢复后的那一份，不用再手动刷新。
-    assert.deepEqual(payload.skills.map((skill) => skill.name).sort(), ['alpha', 'beta'])
-    assert.equal(payload.skills.find((skill) => skill.name === 'alpha').source, 'bundled')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
-})
-
-test('恢复出厂不动自建技能，也不覆盖改过的出厂技能', async () => {
-  const root = await makeRoot()
-  try {
-    await putTemplate(root, 'alpha', '出厂技能 A', '# 出厂正文')
-    await putTemplate(root, 'gamma', '出厂技能 C', '# 出厂正文 C')
-    const deck = templateDeck(root)
-    // 插件已经启动过：本次进程的播种跑完了。
-    await deck.ready()
-
-    // 用户改过的出厂技能：只动正文，名字不变。
-    const alphaPath = join(root, 'skills', 'alpha', 'SKILL.md')
-    const edited = skillDoc('alpha', '出厂技能 A', '# 我改过的正文')
-    await writeFile(alphaPath, edited, 'utf8')
-    // 用户自建技能。
-    const { dir: customDir } = await putSkill(root, 'my-own', '自己写的')
-    const customBytes = await readFile(join(customDir, 'SKILL.md'))
-
-    const res = await callRestore(deck)
-    assert.equal(res.status, 200)
-    const payload = JSON.parse(res.body)
-    assert.equal(payload.ok, true)
-    assert.deepEqual(payload.seeded, [])
-    assert.deepEqual(payload.skipped, ['alpha', 'gamma'])
-    assert.deepEqual(payload.failed, [])
-
-    // 改过的正文一字不变，自建技能逐字节不变。
-    assert.equal(await readFile(alphaPath, 'utf8'), edited)
-    assert.ok((await readFile(join(customDir, 'SKILL.md'))).equals(customBytes))
-
-    // 三态：没动过的 gamma 是出厂，改过正文的 alpha 是「出厂·已改」但 source
-    // 仍按二值说 bundled，自己放的 my-own 才是自定义。
-    const sources = Object.fromEntries(payload.skills.map((skill) => [skill.name, skill.source]))
-    assert.deepEqual(sources, { alpha: 'bundled', gamma: 'bundled', 'my-own': 'custom' })
-    const origins = Object.fromEntries(payload.skills.map((skill) => [skill.name, skill.origin]))
-    assert.deepEqual(origins, { alpha: 'edited', gamma: 'bundled', 'my-own': 'custom' })
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
-})
-
-test('恢复出厂后关掉的技能仍然关着：恢复只补文件，不动隐藏名单', async () => {
-  const root = await makeRoot()
-  try {
-    await putTemplate(root, 'alpha', '出厂技能 A')
-    await putTemplate(root, 'beta', '出厂技能 B')
-    const deck = templateDeck(root)
-    await deck.seed()
-    await deck.setHidden('beta', true)
-
-    const res = await callRestore(deck)
-    assert.equal(res.status, 200)
-    const payload = JSON.parse(res.body)
-    assert.deepEqual(payload.skills.map((skill) => skill.name), ['alpha'])
-    assert.deepEqual(await deck.hidden(), ['beta'])
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
-})
-
 
 /* ------------------------------------------- 播种与列表的顺序（/list 等它） --- */
 
@@ -995,7 +747,7 @@ test('播种那一步抛错也照样回 200 与技能：列表不被播种拖死
       ready: async () => {
         throw new Error('播种炸了')
       },
-      list: async () => [{ name: 'alpha', description: 'A', source: 'bundled' }],
+      list: async () => [{ name: 'alpha', description: 'A', source: 'custom' }],
     })
 
     const res = await call(deck)
@@ -1006,24 +758,6 @@ test('播种那一步抛错也照样回 200 与技能：列表不被播种拖死
   } finally {
     await rm(root, { recursive: true, force: true })
   }
-})
-
-test('恢复出厂也先等播种落定，再跑自己那一次', async () => {
-  const order = []
-  const deck = makeDeck({
-    ready: async () => {
-      order.push('ready')
-    },
-    seed: async () => {
-      order.push('seed')
-      return { ok: true, seeded: [], skipped: [], failed: [] }
-    },
-    list: async () => [],
-  })
-
-  const res = await callRestore(deck)
-  assert.equal(res.status, 200)
-  assert.deepEqual(order, ['ready', 'seed'])
 })
 
 /* -------------------------------------- 目录存在性交给 deck，不在路由里拼路径 --- */
@@ -1137,7 +871,7 @@ test('分组接口的坏请求一律 400，且不写状态', async () => {
       await host.routes.get(PANEL_PATH).handler(makeBodyReq(body), res)
       assert.equal(res.status, 400, body)
     }
-    assert.deepEqual(await deck.panel(), { groups: [], skills: {} })
+    assert.deepEqual(await deck.panel(), { groups: [], skills: {}, pairings: [], ui: { activeGroup: '', sortMode: '' } })
   } finally {
     await rm(root, { recursive: true, force: true })
   }

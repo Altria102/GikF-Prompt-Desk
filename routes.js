@@ -1,43 +1,42 @@
 /**
- * HTTP layer of the Altria prompt deck.
+ * HTTP layer of the GikF prompt deck.
  *
  * Split out of index.js so it can be imported by `node --test` without the DSH
  * runtime: this module depends on nothing but node builtins and the deck.
  *
- * Four routes — two read, two write:
+ * Routes — three read, three write:
  *   GET  /api/altria-prompt-deck/list                   everything the pane draws
  *   GET  /api/altria-prompt-deck/check?name=<skill>     is this skill's body readable,
  *                                                       and what exactly does a click insert
+ *   GET  /api/altria-prompt-deck/detail?name=<skill>    one skill's SKILL.md for the sheet
  *   POST /api/altria-prompt-deck/hidden                 switch one skill off or on:
  *                                                       { name, hidden } → { ok, hidden, skills }
- *   POST /api/altria-prompt-deck/restore                refill missing factory templates only:
- *                                                       → { ok, seeded, skipped, failed, skills }
+ *   POST /api/altria-prompt-deck/panel                  groups + per-skill notes bookkeeping
+ *   POST /api/altria-prompt-deck/open-dir               open a deck-owned directory in the file manager
  *
  * The hidden route only ever touches the hidden list in state.json. A skill that
  * is switched off keeps its folder and its bytes; it merely stops being listed
  * and stops resolving, which is what makes "关掉 ≠ 删除" true rather than a slogan.
  *
- * The restore route adds files and never overwrites one: it is deck.seed() and
- * nothing else, so a deleted factory skill comes back while an edited one and a
- * hand-made one are left exactly as they are.
- *
  * The check route exists so a click can fail *before* it touches the composer:
  * a skill whose SKILL.md is gone (deleted, hidden, renamed) gets a readable
  * notice instead of a slash command that would load nothing.
  */
-import { stat } from 'node:fs/promises'
-import { resolve, sep } from 'node:path'
+import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve, sep } from 'node:path'
 import { spawn } from 'node:child_process'
-import { isValidSkillName, messageOf } from './deck.js'
+import { isValidSkillName, messageOf, parseSkillDocument, frontField } from './deck.js'
 
 /** The plugin's whole HTTP prefix lives here. */
 export const LIST_PATH = '/api/altria-prompt-deck/list'
 export const CHECK_PATH = '/api/altria-prompt-deck/check'
 export const HIDDEN_PATH = '/api/altria-prompt-deck/hidden'
-export const RESTORE_PATH = '/api/altria-prompt-deck/restore'
 export const PANEL_PATH = '/api/altria-prompt-deck/panel'
 export const DETAIL_PATH = '/api/altria-prompt-deck/detail'
 export const OPEN_DIR_PATH = '/api/altria-prompt-deck/open-dir'
+export const USAGE_PATH = '/api/altria-prompt-deck/usage'
+export const SAVE_SKILL_PATH = '/api/altria-prompt-deck/save-skill'
+export const COPY_SKILL_PATH = '/api/altria-prompt-deck/copy-skill'
 
 /**
  * Cap on a request body. The biggest legitimate body here is a skill name plus a
@@ -49,11 +48,8 @@ const MAX_BODY_BYTES = 64 * 1024
 /* ------------------------------------------------------------ responses --- */
 
 /**
- * Wait for the process-wide seed if this deck reports one, and never let it hold
- * a request: deck.ready() is documented to resolve even when seeding fails, and
- * this catch is the belt for a deck whose promise rejects anyway. A request that
- * arrives before the seed has finished must answer from what is on disk now, not
- * hang until the disk is done.
+ * Await the deck's ready() so a caller never races startup. 纯目录模型下
+ * ready() 立即完成；这个等待壳保留，调用方语义不变。
  */
 async function settled(deck) {
   if (!deck || typeof deck.ready !== 'function') return
@@ -145,15 +141,16 @@ async function probeSkillsDir(skillsDir) {
  * draw a readable notice instead of a blank screen.
  */
 export async function buildListPayload(deck) {
-  const payload = { ok: true, skills: [], hiddenSkills: [], skipped: [], dataDir: deck.dataDir, skillsDir: deck.skillsDir, hidden: [] }
+  const payload = { ok: true, skills: [], hiddenSkills: [], skipped: [], dataDir: deck.dataDir, skillsDir: deck.skillsDir, hidden: [], usage: {} }
 
-  // A first request can arrive before the seed has filled the directory. Waiting for
-  // it here is what makes "第一次 GET /list 就是三个技能" true by construction
-  // rather than by luck.
+  // A first request races nothing now: ready() 立即完成（纯目录模型），等待壳保留以维持调用方语义。
+  // 原注释描述的播种竞态已随种子机制删除。
+  
   await settled(deck)
 
   let entries = []
   let names = []
+  let usageMap = {}
   let skipped = []
   let panelState = { groups: [], skills: {} }
   if (typeof deck.overview === 'function') {
@@ -172,6 +169,8 @@ export async function buildListPayload(deck) {
       : []
     skipped = Array.isArray(seen && seen.skipped) ? seen.skipped : []
     if (seen && seen.panel) panelState = seen.panel
+    if (seen && seen.usage && typeof seen.usage === 'object') usageMap = seen.usage
+    if (seen && seen.usage && typeof seen.usage === 'object') usageMap = seen.usage
   } else {
     // An older deck: names and the visible list only.
     try {
@@ -194,6 +193,8 @@ export async function buildListPayload(deck) {
   payload.hidden = names
   payload.skipped = skipped
   payload.panel = panelState
+  // 用量数据随列表一次带回：没记录的技能缺席，「没用过」由客户端推断。
+  payload.usage = usageMap
 
   // Both halves in one round trip: the pane draws 已启用 and 已关闭 side by side,
   // so the switched-off rows need their own entries, not just their names.
@@ -286,7 +287,6 @@ export async function buildCheckPayload(deck, rawName) {
       invocation: invocationFor(name),
       description: typeof entry.description === 'string' ? entry.description : '',
       source: typeof entry.source === 'string' ? entry.source : '',
-      origin: typeof entry.origin === 'string' ? entry.origin : '',
       // Body size, so the pane can say "读到了" without shipping the body itself.
       chars: content.length,
     },
@@ -334,7 +334,6 @@ async function buildDetailPayload(deck, name) {
       name,
       description: typeof entry.description === 'string' ? entry.description : '',
       source: typeof entry.source === 'string' ? entry.source : '',
-      origin: typeof entry.origin === 'string' ? entry.origin : '',
       chars: content.length,
       truncated,
       body: truncated ? content.slice(0, DETAIL_MAX_CHARS) : content,
@@ -485,7 +484,10 @@ export async function buildPanelPayload(deck, rawBody) {
   if (body.skills !== undefined && (typeof body.skills !== 'object' || body.skills === null || Array.isArray(body.skills))) {
     return { status: 400, payload: { ok: false, error: { code: 'invalid-skills', message: 'skills 必须是对象' } } }
   }
-  const saved = await deck.savePanel({ groups: body.groups || [], skills: body.skills || {} })
+  if (body.pairings !== undefined && !Array.isArray(body.pairings)) {
+    return { status: 400, payload: { ok: false, error: { code: 'invalid-pairings', message: 'pairings 必须是数组' } } }
+  }
+  const saved = await deck.savePanel({ groups: body.groups || [], skills: body.skills || {}, pairings: body.pairings || [] })
   return { status: 200, payload: { ok: true, panel: saved } }
 }
 
@@ -520,73 +522,6 @@ function hiddenHandler(deck) {
   }
 }
 
-/* -------------------------------------------------------------- restore --- */
-
-/**
- * What POST /restore answers with, decided without any HTTP involved:
- *   { status, payload }.
- *
- * The whole body of this route is "call the one function that only fills gaps".
- * deck.seed() copies a package template into the data dir *only when nothing
- * already sits at that name*, so restoring cannot overwrite an edited skill and
- * cannot touch a hand-made one — those two guarantees live in deck.js, and this
- * route deliberately re-implements none of them.
- *
- * The seed result rides back verbatim (ok / seeded / skipped / failed, failed
- * carrying { name, reason } per entry) and the re-scanned list is appended, so
- * the pane repaints from the same response instead of racing a second read.
- * A failed re-scan leaves `skills` out rather than inventing an empty list:
- * "还没有" and "不知道" are different answers.
- */
-export async function buildRestorePayload(deck) {
-  if (!deck || typeof deck.seed !== 'function') {
-    return {
-      status: 500,
-      payload: {
-        ok: false,
-        error: { code: 'seed-unavailable', message: '这个 deck 没有恢复出厂的入口：deck.seed 不可用' },
-      },
-    }
-  }
-
-  // Let the startup seed finish first: two seed runs at once would race the same
-  // staging directories, and the second one is what this route was asked for.
-  await settled(deck)
-
-  // A throw here is a real fault (unreadable template dir is already folded into
-  // failed by deck.js) and belongs to the 500 guard.
-  const result = await deck.seed()
-  const payload = result && typeof result === 'object' && !Array.isArray(result)
-    ? { ...result }
-    : {
-        ok: false,
-        seeded: [],
-        skipped: [],
-        failed: [{ name: '', reason: 'seed() 没有返回结果对象' }],
-      }
-
-  try {
-    payload.skills = await deck.list()
-  } catch {
-    // The restore already happened; the pane's own 刷新 can retry the scan.
-  }
-  return { status: 200, payload }
-}
-
-function restoreHandler(deck) {
-  return async (req, res) => {
-    // This route takes no parameters. The body is still drained so a keep-alive
-    // connection is not left half-read — and an oversized one is ignored rather
-    // than turned into a refusal, because nothing in it could change the outcome.
-    try {
-      await readBody(req)
-    } catch {
-      /* unreadable body: still restore, it has nothing to say about it */
-    }
-    const result = await buildRestorePayload(deck)
-    sendJson(res, result.status, result.payload)
-  }
-}
 
 /* --------------------------------------------------------------- routes --- */
 
@@ -599,6 +534,173 @@ function restoreHandler(deck) {
  * Windows, `open <dir>` on macOS, `xdg-open <dir>` on Linux — spawned detached,
  * so a slow file manager never holds the HTTP response.
  */
+/* --------------------------------------------------------------- usage --- */
+
+/**
+ * POST { name } — 记一次真实插入。名字必须在 deck 名单内：不存在 404，非法名
+ * 400。计数只增不减，lastUsed 覆盖为当下。这个写入是 side effect 的记账，
+ * 与技能文件无关。
+ */
+/** 一个 deck 的技能目录：deck 自己报，兜底从 dataDir 拼。 */
+function skillsDirOf(deck) {
+  if (deck && typeof deck.skillsDir === 'string' && deck.skillsDir.length > 0) return deck.skillsDir
+  return join(deck && typeof deck.dataDir === 'string' ? deck.dataDir : '', 'skills')
+}
+
+/** 递归复制目录：每个文件与子目录，内容逐字节一致。复制技能用。 */
+async function copyTree(from, to) {
+  const entries = await readdir(from, { withFileTypes: true })
+  await mkdir(to, { recursive: true })
+  for (const entry of entries) {
+    const source = join(from, entry.name)
+    const target = join(to, entry.name)
+    if (entry.isDirectory()) await copyTree(source, target)
+    else if (entry.isSymbolicLink()) {
+      const resolved = await stat(source)
+      if (resolved.isDirectory()) await copyTree(source, target)
+      else await copyFile(source, target)
+    } else {
+      await copyFile(source, target)
+    }
+  }
+}
+/* ------------------------------------------------------------ skill write --- */
+
+/**
+ * 校验一次技能写入：名字合法且在名单内。返回 null 表示通过，否则是
+ * { status, payload } 的拒绝应答。写回与复制共用这道门。
+ */
+async function skillWriteGate(deck, name) {
+  if (!isValidSkillName(name)) {
+    return { status: 400, payload: { ok: false, error: { code: 'bad-name', message: '缺少合法的技能名：' + String(name || '') } } }
+  }
+  let known = false
+  try {
+    known = typeof deck.has === 'function' ? await deck.has(name) : false
+  } catch {
+    known = false
+  }
+  if (!known) {
+    return { status: 404, payload: { ok: false, error: { code: 'unknown-skill', message: '没有这个技能：' + name } } }
+  }
+  return null
+}
+
+/**
+ * POST { name, content } — 把编辑后的 SKILL.md 写回该技能目录。内容必须带
+ * frontmatter（name 与技能名一致）：一条没有 frontmatter 的正文写回去，列表
+ * 就再也读不出这个技能了，所以这一步在写入前拒绝，而不是写坏之后再修。
+ */
+function saveSkillHandler(deck) {
+  return async (req, res) => {
+    const body = await readBody(req)
+    let name = ''
+    let content = ''
+    try {
+      const parsed = JSON.parse(String(body || '{}'))
+      if (typeof parsed.name === 'string') name = parsed.name
+      if (typeof parsed.content === 'string') content = parsed.content
+    } catch {
+      /* malformed body answers below */
+    }
+    const gate = await skillWriteGate(deck, name)
+    if (gate) { sendJson(res, gate.status, gate.payload); return }
+
+    const parsed = parseSkillDocument(content)
+    if (!parsed || frontField(parsed.front, 'name') !== name) {
+      sendJson(res, 400, { ok: false, error: { code: 'bad-content', message: '内容缺 frontmatter，或 name 与技能名不一致——写回去列表就读不出这个技能了' } })
+      return
+    }
+    try {
+      const target = join(skillsDirOf(deck), name, 'SKILL.md')
+      await mkdir(dirname(target), { recursive: true })
+      await writeFile(target, content, 'utf8')
+      sendJson(res, 200, { ok: true })
+    } catch (error) {
+      sendJson(res, 500, { ok: false, error: { code: 'write-failed', message: messageOf(error) } })
+    }
+  }
+}
+
+/**
+ * POST { name } — 复制一个技能目录为 <name>-copy（重名自动 -copy-2、-copy-3…）。
+ * 整目录字节级复制，源一个字节不动。这是面板「复制技能」按钮的后端。
+ */
+function copySkillHandler(deck) {
+  return async (req, res) => {
+    const body = await readBody(req)
+    let name = ''
+    try {
+      const parsed = JSON.parse(String(body || '{}'))
+      if (typeof parsed.name === 'string') name = parsed.name
+    } catch {
+      /* malformed body answers below */
+    }
+    const gate = await skillWriteGate(deck, name)
+    if (gate) { sendJson(res, gate.status, gate.payload); return }
+
+    const source = join(skillsDirOf(deck), name)
+    let targetName = name + '-copy'
+    let serial = 2
+    // 名单冲突按目录名判断（含 frontmatter 声明名的目录也算占用——复制出来的
+    // 目录名就是它的新身份，声明的名字会在保存时一并对齐，此处只避免撞目录）。
+    while (true) {
+      try { await stat(join(skillsDirOf(deck), targetName)); targetName = name + '-copy-' + serial; serial += 1 }
+      catch { break }
+    }
+    try {
+      await copyTree(join(source), join(skillsDirOf(deck), targetName))
+      // frontmatter 的 name 与目录名一起换成新身份，否则列表按 name 去重时
+      // 复制件会被当成原件的第二份跳过。
+      try {
+        const mdTarget = join(skillsDirOf(deck), targetName, 'SKILL.md')
+        const mdEntry = join(skillsDirOf(deck), targetName, targetName + '.md')
+        let mdPath = mdTarget
+        try { await stat(mdTarget) } catch { mdPath = mdEntry }
+        let raw = await readFile(mdPath, 'utf8')
+        raw = raw.replace(/^(\s*name\s*:\s*)(.+)$/m, (whole, head) => (head + targetName))
+        await writeFile(mdPath, raw, 'utf8')
+      } catch {
+        /* frontmatter 对齐失败不使复制失败：目录已经是新身份，客户端刷新后可见 */
+      }
+      sendJson(res, 200, { ok: true, name: targetName })
+    } catch (error) {
+      sendJson(res, 500, { ok: false, error: { code: 'copy-failed', message: messageOf(error) } })
+    }
+  }
+}
+function usageHandler(deck) {
+  return async (req, res) => {
+    const body = await readBody(req)
+    let name = ''
+    try {
+      const parsed = JSON.parse(String(body || '{}'))
+      if (typeof parsed.name === 'string') name = parsed.name
+    } catch {
+      /* malformed body answers below */
+    }
+    if (!isValidSkillName(name)) {
+      sendJson(res, 400, { ok: false, error: { code: 'bad-name', message: '缺少合法的技能名' } })
+      return
+    }
+    let known = false
+    try {
+      known = typeof deck.has === 'function' ? await deck.has(name) : false
+    } catch {
+      known = false
+    }
+    if (!known) {
+      sendJson(res, 404, { ok: false, error: { code: 'unknown-skill', message: '没有这个技能：' + name } })
+      return
+    }
+    try {
+      await deck.recordUsage(name)
+      sendJson(res, 200, { ok: true })
+    } catch (error) {
+      sendJson(res, 500, { ok: false, error: { code: 'usage-failed', message: messageOf(error) } })
+    }
+  }
+}
 function openDirHandler(deck) {
   return async (req, res) => {
     const body = await readBody(req)
@@ -674,8 +776,10 @@ export function applyWebRoutes(scope, deck) {
   mount(DETAIL_PATH, allowGet(detailHandler(deck)), 'altria-prompt-deck: detail route')
   mount(HIDDEN_PATH, allowPost(hiddenHandler(deck)), 'altria-prompt-deck: hidden route')
   mount(PANEL_PATH, allowPost(panelHandler(deck)), 'altria-prompt-deck: panel route')
-  mount(RESTORE_PATH, allowPost(restoreHandler(deck)), 'altria-prompt-deck: restore route')
   mount(OPEN_DIR_PATH, allowPost(openDirHandler(deck)), 'altria-prompt-deck: open-dir route')
+  mount(USAGE_PATH, allowPost(usageHandler(deck)), 'altria-prompt-deck: usage route')
+  mount(SAVE_SKILL_PATH, allowPost(saveSkillHandler(deck)), 'altria-prompt-deck: save-skill route')
+  mount(COPY_SKILL_PATH, allowPost(copySkillHandler(deck)), 'altria-prompt-deck: copy-skill route')
   return disposers
 }
 

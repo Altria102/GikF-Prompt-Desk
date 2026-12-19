@@ -1,0 +1,51 @@
+1926:                             const src = (event && event.nativeEvent) || event || {}
+1926:                             setMenu({
+1926:                               x: Number(src.clientX || 0),
+1926:                               y: Number(src.clientY || 0),
+1926:                               skill: target,
+1926:                             })
+1926:                           },
+1926:                         }))))))),
+1926: 
+1926:           skippedList.length > 0
+1926:             ? h('section', { style: S.groupCard },
+1926:                 h('div', { style: S.groupHead },
+1926:                   h('div', { style: S.groupTitle }, '跳过'),
+1926:                   h('div', { style: S.groupCount }, String(skippedList.length))),
+1926:                 h('div', { role: 'list', style: S.groupList },
+1926:                   skippedList.map((item, index) => h('div', {
+1926:                     key: String((item && item.dir) || index),
+1926:                     role: 'listitem',
+1926:                     style: Object.assign({}, S.row, {
+1926:                       borderBottom: index === skippedList.length - 1 ? 'none' : T.hair,
+1926:                     }),
+1926:                   },
+1926:                     h('div', { style: S.rowLine },
+1926:                       h('span', { style: Object.assign({}, S.name, { flex: '1 1 auto', minWidth: 0 }), title: String((item && item.dir) || '') },
+1926:                         String((item && item.dir) || '')),
+1926:                       h('span', { style: Object.assign({}, S.desc, { flex: '0 1 auto', textAlign: 'right' }) },
+1926:                         String((item && item.reason) || ''))))))),
+1926: 
+1926:           // ── 底部详情条：选中技能的完整描述与快捷操作，替代遮罩弹窗 ──
+1926:           detail
+1926:             ? h('div', { style: S.detailBar },
+1926:                 h('div', { style: S.detailHead },
+1926:                   h('span', { style: S.detailTitle }, String(detail.name || '')),
+1926:                   h(TextButton, { label: '关闭', title: '收起详情', onClick: closeDetail })),
+1926:                 detail.loading
+1926:                   ? h('div', { style: S.detailFull }, '正在读取 SKILL.md…')
+1926:                   : detail.error
+1926:                     ? h('div', { style: Object.assign({}, S.detailFull, { color: T.c.accent }) }, '读不到：' + String(detail.error))
+1926:                     : h('div', { style: S.detailFull }, String((detail.data && detail.data.description) || '')),
+1926:                 h('div', { style: S.detailActs },
+1926:                   h(TextButton, { label: '编辑', title: '在详情条里编辑 SKILL.md（下一票实现）', onClick: () => {} }),
+1926:                   h(TextButton, { label: '打开目录', title: '在文件管理器里打开这个技能目录', onClick: () => openSkillDir({ name: detail.name, directory: detail.directory }) }),
+1926:                   h(TextButton, { label: '复制路径', title: '复制 SKILL.md 路径', onClick: () => copyText(skillManifest({ directory: detail.directory })) })))
+1926:             : null,
+1926: 
+1926:           menu
+1926:             ? h(SkillMenu, {
+1926:                 at: { x: Math.max(8, menu.x), y: Math.max(8, menu.y) },
+1926:                 skill: menu.skill,
+1926:                 groups,
+1926:                 currentGroup: menu.skill ? groupOf(menu.skill.name) : '',

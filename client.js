@@ -16,9 +16,8 @@
  *
  * The tab itself is split in two pages: 技能 is that list, 设置 is the settings
  * page — the absolute data/skills paths (copyable, and openable in the system
- * file manager through the host's native open), a 重新扫描 that is just another
- * GET /list, and 恢复出厂模板 (POST /restore) — which only fills gaps, so an
- * edited or hand-made skill always survives it. The very same settings page is
+ * file manager through the host route) and a 重新扫描 that is just another
+ * GET /list. 纯目录模型：没有出厂模板与恢复出厂。The very same settings page is
  * also registered at the host's own `settings.plugins.tab`, so it shows up in
  * DSH's 设置 → 插件 area as well as inside this tab.
  */
@@ -44,11 +43,8 @@ window.__ModuleLoader__.load({
      * left alone, which is the whole point of "关掉" rather than "删掉".
      */
     const HIDDEN_API = '/api/altria-prompt-deck/hidden'
-    /**
-     * Refill the factory templates. It only ever fills a gap — a deleted bundled
-     * skill comes back, an edited one and a hand-made one are left untouched.
-     */
-    const RESTORE_API = '/api/altria-prompt-deck/restore'
+const SAVE_SKILL_API = '/api/altria-prompt-deck/save-skill'
+const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
     /** The settings page's slot id and label, shared by the registration below. */
     const SETTINGS_ID = 'altria-prompt-deck:settings'
     const SETTINGS_TITLE = '技能台'
@@ -69,14 +65,6 @@ window.__ModuleLoader__.load({
       return reduceMotion() ? 'none' : value
     }
 
-    /** Origin mark to the words a person reads — the badge's three states. */
-    const ORIGIN_TEXT = { bundled: '出厂', edited: '出厂·已改', custom: '自定义' }
-    /** What each mark means, on hover: the chip alone is too narrow to explain. */
-    const ORIGIN_TITLE = {
-      bundled: '插件自带模板播种进来的，内容没动过',
-      edited: '出厂模板，内容被你改过',
-      custom: '自己放进数据目录的',
-    }
 
     /** Codes whose message is guidance, not a fault: shown in the warn tone. */
     const SOFT_CODES = { 'skills-dir-missing': true, 'no-skills-dir': true }
@@ -221,6 +209,30 @@ window.__ModuleLoader__.load({
       return payload
     }
 
+    /** POST /save-skill —— 写回 SKILL.md。拒绝与失败都抛错，由调用方亮原因。 */
+    async function postSaveSkill(name, content) {
+      const { payload, status } = await requestJson(SAVE_SKILL_API, { name, content })
+      if (payload.ok !== true) {
+        const detail = payload.error && payload.error.message
+          ? payload.error.message
+          : '保存没成功（HTTP ' + status + '）'
+        throw new Error(detail)
+      }
+      return payload
+    }
+
+    /** POST /copy-skill —— 复制技能目录，回新名字（<name>-copy…）。 */
+    async function postCopySkill(name) {
+      const { payload, status } = await requestJson(COPY_SKILL_API, { name })
+      if (payload.ok !== true) {
+        const detail = payload.error && payload.error.message
+          ? payload.error.message
+          : '复制没成功（HTTP ' + status + '）'
+        throw new Error(detail)
+      }
+      return payload
+    }
+
     /**
      * POST /panel — groups and notes. Display state only: a refusal leaves the
      * list arranged as it was, and says so rather than pretending it saved.
@@ -229,33 +241,13 @@ window.__ModuleLoader__.load({
       const { payload, status } = await requestJson(PANEL_API, {
         groups: (panel && panel.groups) || [],
         skills: (panel && panel.skills) || {},
+        pairings: (panel && panel.pairings) || [],
+        ui: (panel && panel.ui) || {},
       })
       if (payload.ok !== true) {
         const detail = payload.error && payload.error.message
           ? payload.error.message
           : '宿主没有接受这次分组改动（HTTP ' + status + '）'
-        throw new Error(detail)
-      }
-      return payload
-    }
-
-    /**
-     * POST /restore — a refusal is thrown for the same reason the hidden switch
-     * throws: this writes files, and a write that did not happen must not read
-     * like one that did. The host's own seed result rides back verbatim.
-     */
-    async function postRestore() {
-      const { payload, status } = await requestJson(RESTORE_API, {})
-      // ok:false with a seed result is a *partial* restore — some template could
-      // not be copied, and those names are the receipt. Throwing it away would
-      // leave the page saying only "没成功" while the host knows exactly which
-      // skill failed. Only a reply with no seed shape at all is a refusal.
-      const shaped = payload
-        && (Array.isArray(payload.seeded) || Array.isArray(payload.skipped) || Array.isArray(payload.failed))
-      if (!shaped) {
-        const detail = payload && payload.error && payload.error.message
-          ? payload.error.message
-          : '宿主没有执行恢复出厂（HTTP ' + status + '）'
         throw new Error(detail)
       }
       return payload
@@ -388,52 +380,397 @@ window.__ModuleLoader__.load({
 
     /* ------------------------------------------------------------ tokens */
 
-    // Apple's ladder, scaled for a narrow panel: one blue accent, hairline
-    // borders, negative tracking on every readable size, no decorative
-    // shadows (the system keeps exactly one, for product imagery — this pane
-    // has no imagery, so it has none).
-    //
-    //   12  fine-print  — chips, kickers, mono
-    //   14  caption     — descriptions, secondary copy, buttons
-    //   17  body        — row names, card titles (DESIGN.md runs body at 17)
-    //   21  tagline     — pane title
+    /**
+     * 墨刻 Inkwell 设计变量（design/tokens.css 的运行时内联版）：本插件没有
+     * 独立的 css 文件加载通道，直接把一段 <style> 打进 document.head，一次。
+     * 夜读主题（data-theme="dark" 由桌面壳决定）与浅色纸都定义在这里。
+     */
+    function installInkwellTokens() {
+      if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return
+      if (document.getElementById('gikf-inkwell-tokens')) return
+      const style = document.createElement('style')
+      style.id = 'gikf-inkwell-tokens'
+      style.textContent = [
+        ':root, [data-theme="light"] {',
+        '  --gk-bg: #F5F1E8; --gk-surface: #FBF8F2; --gk-surface-2: #ECE6D9;',
+        '  --gk-text: #1B1915; --gk-muted: #67604F;',
+        '  --gk-line: #DCD4C3; --gk-line-strong: #8F856F;',
+        '  --gk-rule: #1B1915;',
+        '  --gk-primary: #1B1915; --gk-primary-soft: #E9E3D5;',
+        '  --gk-accent: #B3341C;',
+        '  --gk-warning-fill: #D09A1E;',
+        "  --gk-serif: Charter, Georgia, 'Songti SC', 'Source Han Serif SC', 'STSong', serif;",
+        "  --gk-sans: -apple-system, 'SF Pro Text', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', sans-serif;",
+        "  --gk-kai: 'Kaiti SC', 'STKaiti', KaiTi, serif;",
+        '}',
+        // 深色三保险：壳打 data 属性 / 壳打 .dark 类 / 系统级深色，谁命中都切。
+        '[data-theme="dark"], .dark, [data-mode="dark"], [data-color-scheme="dark"] {',
+        '  --gk-bg: #141310; --gk-surface: #1C1A16; --gk-surface-2: #26231D;',
+        '  --gk-text: #E4DDCF; --gk-muted: #A39A8B;',
+        '  --gk-line: #3A362C; --gk-line-strong: #5C5546;',
+        '  --gk-rule: #E4DDCF;',
+        '  --gk-primary: #E4DDCF; --gk-primary-soft: #2A261F;',
+        '  --gk-accent: #E57A5F;',
+        '  --gk-warning-fill: #D09A1E;',
+        '}',
+        // 系统跟随：壳没打任何标记时，跟着系统的深色走。
+        '@media (prefers-color-scheme: dark) {',
+        '  :root:not([data-theme="light"]):not([data-theme="dark"]) {',
+        '    --gk-bg: #141310; --gk-surface: #1C1A16; --gk-surface-2: #26231D;',
+        '    --gk-text: #E4DDCF; --gk-muted: #A39A8B;',
+        '    --gk-line: #3A362C; --gk-line-strong: #5C5546;',
+        '    --gk-rule: #E4DDCF;',
+        '    --gk-primary: #E4DDCF; --gk-primary-soft: #2A261F;',
+        '    --gk-accent: #E57A5F;',
+        '    --gk-warning-fill: #D09A1E;',
+        '  }',
+        '}',
+        // 浅色显式标记的优先级高于媒体查询（后声明覆盖同特异性）。
+        '[data-theme="light"] {',
+        '  --gk-bg: #F5F1E8; --gk-surface: #FBF8F2; --gk-surface-2: #ECE6D9;',
+        '  --gk-text: #1B1915; --gk-muted: #67604F;',
+        '  --gk-line: #DCD4C3; --gk-line-strong: #8F856F;',
+        '  --gk-rule: #1B1915;',
+        '  --gk-primary: #1B1915; --gk-primary-soft: #E9E3D5;',
+        '  --gk-accent: #B3341C;',
+        '  --gk-warning-fill: #D09A1E;',
+        '}',
+      ].join('\n')
+      document.head.appendChild(style)
+    }
+    installInkwellTokens()
+
+    /**
+     * 墨刻 Inkwell：纸与墨。引用上表的 --gk-* 变量，壳的深浅切换自动生效。
+     * 字体分工按 DESIGN.md：宋体管读（标题、正文），黑体管用（按钮、导航）。
+     */
     const T = {
-      font: 'var(--dsw-font-family, inherit)',
+      font: 'var(--gk-sans)',
+      serif: 'var(--gk-serif)',
+      kai: 'var(--gk-kai)',
       mono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-      // The pane is ~480px wide and the list runs to 87 rows, so the ladder is
-      // Apple's own pulled down one notch: 11 / 12.5 / 14 / 16 instead of
-      // 12 / 14 / 17 / 21. Same four steps, same names, tighter.
-      size: { xs: 11, sm: 12.5, md: 14, lg: 16 },
-      weight: { body: 400, strong: 600 },
-      // Negative tracking shrinks with the type: -0.08 → -0.24px, never the
-      // display values, which would close up 11px text.
-      tracking: { xs: '-0.08px', sm: '-0.15px', md: '-0.24px' },
-      leading: { tight: 1.3, body: 1.45, loose: 1.55 },
-      // 3 / 6 / 8 / 12 / 17 — one step down from the 4/8/12/17/24 ladder.
-      gap: { xxs: 3, xs: 6, sm: 8, md: 12, lg: 17 },
-      radius: { xs: 5, sm: 8, md: 11, lg: 18, pill: 9999 },
+      size: { xs: 12, sm: 13, md: 14, lg: 16, xl: 17 },
+      weight: { body: 400, medium: 500, strong: 600, heavy: 700 },
+      tracking: { xs: '0.02em', sm: '0.01em', md: '0em' },
+      leading: { tight: 1.25, body: 1.55, loose: 1.75 },
+      gap: { xxs: 4, xs: 8, sm: 12, md: 16, lg: 24 },
+      radius: { xs: 2, sm: 2, md: 4, lg: 4, pill: 2 },
       c: {
-        canvas: 'var(--dsw-alias-bg-layer-1, transparent)',
-        surface: 'var(--dsw-alias-bg-layer-2, transparent)',
-        raised: 'var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-layer-2, transparent))',
-        hairline: 'var(--dsw-alias-border-l1)',
-        hairlineStrong: 'var(--dsw-alias-border-l2)',
-        ink: 'var(--dsw-alias-label-primary)',
-        body: 'var(--dsw-alias-label-secondary)',
-        mute: 'var(--dsw-alias-label-tertiary)',
-        caption: 'var(--dsw-alias-label-caption)',
-        accent: 'var(--dsw-alias-brand-primary)',
+        canvas: 'var(--gk-bg)',
+        surface: 'var(--gk-surface)',
+        raised: 'var(--gk-surface)',
+        hairline: 'var(--gk-line)',
+        hairlineStrong: 'var(--gk-line-strong)',
+        ink: 'var(--gk-text)',
+        body: 'var(--gk-text)',
+        mute: 'var(--gk-muted)',
+        caption: 'var(--gk-muted)',
+        accent: 'var(--gk-accent)',
+        primary: 'var(--gk-primary)',
+        primarySoft: 'var(--gk-primary-soft)',
+        rule: 'var(--gk-rule)',
       },
-      hair: '1px solid var(--dsw-alias-border-l1)',
-      hairStrong: '1px solid var(--dsw-alias-border-l2)',
-      // The system-wide press: every control shrinks 5%.
+      hair: '1px solid var(--gk-line)',
+      hairStrong: '1px solid var(--gk-line-strong)',
+      ruleThick: '3px solid var(--gk-rule)',
       press: 'scale(0.95)',
       ease: 'transform 120ms ease, background-color 120ms ease, border-color 120ms ease, color 120ms ease',
     }
-
     /* --------------------------------------------------------------- atoms */
 
     const S = {
+      /* ---------------- 墨刻两栏骨架：左分组导航 + 右列表 + 底部详情条 -------- */
+      deck: {
+        display: 'flex',
+        height: '100%',
+        minHeight: 0,
+        fontFamily: T.font,
+        fontSize: T.size.sm,
+        lineHeight: T.leading.body,
+        color: T.c.ink,
+        background: T.c.canvas,
+      },
+      nav: {
+        flex: '0 0 140px',
+        display: 'flex',
+        flexDirection: 'column',
+        minHeight: 0,
+        borderRight: T.hair,
+        background: T.c.surface,
+      },
+      navHead: {
+        flex: '0 0 auto',
+        padding: '16px 12px 8px',
+        borderBottom: T.ruleThick,
+        marginBottom: T.gap.xs,
+      },
+      navTitle: {
+        fontFamily: T.serif,
+        fontSize: T.size.md,
+        fontWeight: T.weight.strong,
+        lineHeight: T.leading.tight,
+        letterSpacing: '0.02em',
+        color: T.c.ink,
+      },
+      navSub: {
+        marginTop: 2,
+        fontSize: T.size.xs,
+        color: T.c.mute,
+        fontVariantNumeric: 'tabular-nums',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+      },
+      navGroups: {
+        flex: '1 1 auto',
+        overflowY: 'auto',
+        padding: '4px 8px 8px',
+        minHeight: 0,
+      },
+      navItem: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: T.gap.xs,
+        width: '100%',
+        boxSizing: 'border-box',
+        margin: 0,
+        padding: '6px 10px',
+        border: 'none',
+        borderLeft: '2px solid transparent',
+        borderRadius: T.radius.xs,
+        background: 'transparent',
+        color: T.c.body,
+        fontSize: T.size.sm,
+        fontFamily: 'inherit',
+        textAlign: 'left',
+        cursor: 'pointer',
+      },
+      navItemOn: {
+        background: T.c.primarySoft,
+        borderLeftColor: T.c.accent,
+        color: T.c.ink,
+      },
+      navDot: {
+        flex: '0 0 auto',
+        width: 6,
+        height: 6,
+        borderRadius: '50%',
+        background: 'transparent',
+        border: '1px solid ' + T.c.hairlineStrong,
+      },
+      navName: {
+        flex: '1 1 auto',
+        minWidth: 0,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+      },
+      navCount: {
+        flex: '0 0 auto',
+        color: T.c.mute,
+        fontVariantNumeric: 'tabular-nums',
+      },
+      navFoot: {
+        flex: '0 0 auto',
+        padding: T.gap.xs,
+        borderTop: T.hair,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: T.gap.xxs,
+      },
+      deckMain: {
+        flex: '1 1 auto',
+        display: 'flex',
+        flexDirection: 'column',
+        minWidth: 0,
+        minHeight: 0,
+        background: T.c.canvas,
+      },
+      list: {
+        flex: '1 1 auto',
+        overflowY: 'auto',
+        padding: '12px 16px 16px',
+        minHeight: 0,
+      },
+      detailBar: {
+        flex: '0 0 auto',
+        borderTop: T.ruleThick,
+        background: T.c.surface,
+        padding: '12px 16px',
+        maxHeight: 210,
+        overflowY: 'auto',
+      },
+      detailHead: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: T.gap.xs,
+      },
+      detailTitle: {
+        flex: '1 1 auto',
+        fontFamily: T.serif,
+        fontSize: T.size.lg,
+        fontWeight: T.weight.strong,
+        lineHeight: T.leading.tight,
+        color: T.c.ink,
+      },
+      detailFull: {
+        margin: '8px 0 12px',
+        fontFamily: T.serif,
+        fontSize: T.size.sm,
+        lineHeight: 1.75,
+        color: T.c.ink,
+      },
+      detailEditor: {
+        width: '100%',
+        boxSizing: 'border-box',
+        margin: '8px 0',
+        padding: '10px 12px',
+        border: T.hairStrong,
+        borderRadius: T.radius.sm,
+        background: T.c.canvas,
+        color: T.c.ink,
+        fontFamily: T.mono,
+        fontSize: T.size.xs,
+        lineHeight: 1.6,
+        resize: 'vertical',
+        outline: 'none',
+      },
+      detailActs: {
+        display: 'flex',
+        gap: T.gap.xs,
+        flexWrap: 'wrap',
+      },
+      /* ---------------- 搭配视图（design/pairing.html） ---------------- */
+      pairHead: {
+        flex: '0 0 auto',
+        display: 'flex',
+        alignItems: 'center',
+        gap: T.gap.xs,
+        padding: '12px 16px',
+        borderBottom: T.hair,
+      },
+      pairTitle: {
+        flex: '1 1 auto',
+        fontFamily: T.serif,
+        fontSize: T.size.lg,
+        fontWeight: T.weight.strong,
+        lineHeight: T.leading.tight,
+        color: T.c.ink,
+        minWidth: 0,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+      },
+      pairHint: {
+        flex: '0 0 auto',
+        padding: '8px 16px 0',
+        fontSize: T.size.xs,
+        lineHeight: T.leading.body,
+        color: T.c.mute,
+      },
+      pairList: {
+        flex: '1 1 auto',
+        overflowY: 'auto',
+        padding: '12px 16px 16px',
+        minHeight: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: T.gap.sm,
+        alignItems: 'stretch',
+      },
+      pairCard: {
+        boxSizing: 'border-box',
+        border: T.hair,
+        background: T.c.surface,
+        padding: '12px 16px',
+      },
+      pairCardHead: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: T.gap.xs,
+      },
+      pairName: {
+        flex: '1 1 auto',
+        fontFamily: T.serif,
+        fontWeight: T.weight.strong,
+        fontSize: T.size.md,
+        lineHeight: T.leading.tight,
+        color: T.c.ink,
+        minWidth: 0,
+      },
+      pairBody: {
+        marginTop: T.gap.xs,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: T.gap.xxs,
+      },
+      pairMember: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: T.gap.xs,
+        padding: '4px 0',
+        fontSize: T.size.sm,
+        color: T.c.ink,
+      },
+      pairDot: {
+        flex: '0 0 auto',
+        width: 7,
+        height: 7,
+        background: T.c.accent,
+      },
+      pairRole: {
+        marginLeft: 'auto',
+        fontSize: T.size.xs,
+        color: T.c.mute,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        flex: '0 1 auto',
+      },
+      pairActs: {
+        marginTop: T.gap.xs,
+        display: 'flex',
+        gap: T.gap.xs,
+        flexWrap: 'wrap',
+      },
+      pairEmpty: {
+        border: '1px dashed ' + T.c.hairlineStrong,
+        padding: T.gap.lg,
+        textAlign: 'center',
+        color: T.c.mute,
+        fontSize: T.size.sm,
+        lineHeight: T.leading.loose,
+      },
+      mainHead: {
+        flex: '0 0 auto',
+        display: 'flex',
+        alignItems: 'center',
+        gap: T.gap.xs,
+        padding: '12px 16px',
+        borderBottom: T.hair,
+        background: T.c.canvas,
+      },
+      searchWrap: {
+        flex: '1 1 auto',
+        position: 'relative',
+        minWidth: 0,
+      },
+      searchInput: {
+        width: '100%',
+        boxSizing: 'border-box',
+        height: 30,
+        padding: '0 10px',
+        border: T.hairStrong,
+        borderRadius: T.radius.sm,
+        background: T.c.surface,
+        color: T.c.ink,
+        fontSize: T.size.sm,
+        fontFamily: 'inherit',
+        outline: 'none',
+      },
+      sortBtn: {
+        flex: '0 0 auto',
+      },
       root: {
         display: 'flex',
         flexDirection: 'column',
@@ -554,25 +891,23 @@ window.__ModuleLoader__.load({
         color: T.c.mute,
         textAlign: 'center',
       },
-      /* -------- each group is a utility card: 18px, hairline, rows inside --- */
+      /* ---- 组段 = 墨刻栏目：粗线压顶，宋体小标题，行间只靠细线（无卡片框） ---- */
       groupCard: {
-        margin: '0 0 12px',
-        border: T.hair,
-        borderRadius: T.radius.lg,
-        background: T.c.surface,
+        margin: '0 0 16px',
+        borderTop: T.ruleThick,
         overflow: 'hidden',
       },
       groupHead: {
         display: 'flex',
         alignItems: 'baseline',
-        justifyContent: 'center',
         gap: T.gap.xs,
-        padding: '12px 12px 6px',
+        padding: '10px 2px 6px',
       },
       groupTitle: {
+        fontFamily: T.serif,
         fontSize: T.size.md,
         fontWeight: T.weight.strong,
-        letterSpacing: '0',
+        letterSpacing: '0.02em',
         color: T.c.ink,
         minWidth: 0,
         overflow: 'hidden',
@@ -588,9 +923,8 @@ window.__ModuleLoader__.load({
       },
       groupList: {
         margin: 0,
-        // Bottom carries the same 12px the group head carries on top, so the
-        // card closes evenly instead of pinching the last row against the edge.
-        padding: '0 12px 10px',
+        // 墨刻无卡片框：列表贴边排，行与行之间靠细线分。
+        padding: 0,
       },
 
       /* -------- the two sub-pages of this tab: a segmented control, nothing more --- */
@@ -700,7 +1034,7 @@ window.__ModuleLoader__.load({
         minWidth: 0,
         padding: '8px 12px',
         borderRadius: T.radius.sm,
-        border: '1px dashed var(--dsw-alias-border-l2)',
+        border: '1px dashed ' + T.c.hairlineStrong,
         background: T.c.canvas,
         fontFamily: T.mono,
         fontSize: T.size.xs,
@@ -837,128 +1171,6 @@ window.__ModuleLoader__.load({
       },
 
       /* -------- second level: one skill's SKILL.md, read in place -------- */
-      scrim: {
-        position: 'fixed',
-        inset: 0,
-        zIndex: 60,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: T.gap.md,
-        background: 'rgba(0,0,0,.45)',
-      },
-      sheet: {
-        display: 'flex',
-        flexDirection: 'column',
-        width: 'min(560px, 100%)',
-        maxHeight: '82%',
-        minHeight: 0,
-        background: T.c.canvas,
-        border: T.hairStrong,
-        borderRadius: T.radius.lg,
-        // The system keeps exactly one shadow, for things that leave the page.
-        // A sheet floats above it, so it is the one that gets it.
-        boxShadow: '0 20px 60px rgba(0,0,0,.4)',
-        overflow: 'hidden',
-      },
-      sheetHead: {
-        display: 'flex',
-        alignItems: 'flex-start',
-        justifyContent: 'space-between',
-        gap: T.gap.sm,
-        padding: '12px 12px 10px',
-        borderBottom: T.hair,
-        flex: '0 0 auto',
-      },
-      sheetTitle: {
-        fontSize: T.size.lg,
-        fontWeight: T.weight.strong,
-        lineHeight: T.leading.tight,
-        letterSpacing: '0.231px',
-        color: T.c.ink,
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        whiteSpace: 'nowrap',
-      },
-      sheetMeta: {
-        marginTop: T.gap.xxs,
-        fontSize: T.size.xs,
-        letterSpacing: T.tracking.xs,
-        color: T.c.caption,
-        fontVariantNumeric: 'tabular-nums',
-      },
-      sheetClose: {
-        flex: '0 0 auto',
-        width: 28,
-        height: 28,
-        padding: 0,
-        border: 'none',
-        borderRadius: T.radius.pill,
-        background: 'transparent',
-        color: T.c.body,
-        fontSize: 15,
-        lineHeight: '24px',
-        fontFamily: 'inherit',
-        cursor: 'pointer',
-        transition: T.ease,
-      },
-      sheetBody: {
-        flex: '1 1 auto',
-        minHeight: 0,
-        overflowY: 'auto',
-        padding: T.gap.md,
-        textAlign: 'left',
-      },
-      sheetText: {
-        fontSize: T.size.sm,
-        lineHeight: T.leading.loose,
-        letterSpacing: T.tracking.sm,
-        color: T.c.body,
-        margin: '0 0 ' + T.gap.sm + 'px',
-      },
-      sheetKicker: {
-        fontSize: T.size.xs,
-        fontWeight: T.weight.strong,
-        letterSpacing: T.tracking.xs,
-        textTransform: 'uppercase',
-        color: T.c.caption,
-        margin: '0 0 ' + T.gap.xs + 'px',
-      },
-      sheetCode: {
-        margin: 0,
-        padding: T.gap.sm,
-        borderRadius: T.radius.sm,
-        background: T.c.surface,
-        border: T.hair,
-        fontFamily: T.mono,
-        fontSize: T.size.xs,
-        lineHeight: 1.6,
-        color: T.c.body,
-        whiteSpace: 'pre-wrap',
-        wordBreak: 'break-word',
-        maxHeight: '46vh',
-        overflowY: 'auto',
-      },
-      sheetMuted: {
-        fontSize: T.size.sm,
-        letterSpacing: T.tracking.sm,
-        color: T.c.caption,
-        padding: '4px 0',
-      },
-      sheetError: {
-        fontSize: T.size.sm,
-        lineHeight: T.leading.loose,
-        color: 'var(--dsw-alias-state-error-primary)',
-        padding: '4px 0',
-      },
-      sheetFoot: {
-        display: 'flex',
-        justifyContent: 'flex-end',
-        gap: T.gap.xxs,
-        padding: '10px 12px',
-        borderTop: T.hair,
-        flex: '0 0 auto',
-      },
     }
 
     /** Apple's only press state: every control shrinks 5% while held. */
@@ -969,53 +1181,13 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Which of the three origin marks a row carries. `origin` is the answer;
-     * `source` is only the fallback for a host or payload old enough not to
-     * send it, so an old server still gets a two-state chip instead of none.
-     */
-    function originKey(skill) {
-      const origin = skill && skill.origin
-      if (origin === 'bundled' || origin === 'edited' || origin === 'custom') return origin
-      const source = skill && skill.source
-      if (source === 'bundled') return 'bundled'
-      if (source === 'custom') return 'custom'
-      return ''
-    }
-
-    /** 出厂 / 出厂·已改 / 自定义 — a hairline chip, quiet enough for a narrow pane. */
-    function SourceBadge({ skill }) {
-      const origin = originKey(skill)
-      // Nothing to say when the skill is exactly what the package ships — which
-      // is every row on a fresh deck. The mark appears the moment a row differs.
-      if (origin === 'bundled') return null
-      const shipped = origin === 'bundled' || origin === 'edited'
-      return h('span', {
-        // A chip is not a click target for the row's action; see SkillRow.
-        'data-deck-no-insert': '',
-        title: ORIGIN_TITLE[origin] || '来源不明',
-        style: {
-          flex: '0 0 auto',
-          fontSize: T.size.xs,
-          lineHeight: '20px',
-          padding: '0 9px',
-          borderRadius: T.radius.pill,
-          // 已改 keeps the shipped color but a dashed edge, so the two shipped
-          // states read apart at 12px without a second color.
-          border: '1px ' + (origin === 'edited' ? 'dashed' : 'solid') + ' var(--dsw-alias-border-l2)',
-          color: shipped ? T.c.accent : T.c.mute,
-          whiteSpace: 'nowrap',
-        },
-      }, ORIGIN_TEXT[origin] || '未知')
-    }
-
-    /**
      * One deck row. The name is the button that inserts the directive, and the
      * row around it is the same action for a bigger target. Anything that opts
      * out with `data-deck-no-insert` — the source chip today, an expand/toggle
      * control later — swallows its own clicks first, so the two never fight.
      */
     function SkillRow({
-      skill, last, busy, off, note, hit, noteFresh,
+      skill, last, busy, off, note, hit, noteFresh, usage, descShort,
       editingNote, noteDraft, onNoteChange, onNoteCommit, onNoteCancel,
       onActivate, onToggle, onOpen, onMenu,
     }) {
@@ -1063,7 +1235,7 @@ window.__ModuleLoader__.load({
           margin: '0 -8px',
           padding: '12px 8px',
           borderRadius: T.radius.sm,
-          background: hover && !disabled && !isOff ? 'var(--dsw-alias-interactive-bg-hover)' : 'transparent',
+          background: hover && !disabled && !isOff ? T.c.primarySoft : 'transparent',
           // While the wash is up, the divider under this row steps aside —
           // otherwise the block ends on a hard line and reads as a stripe again.
           borderBottomColor: hover && !disabled && !isOff ? 'transparent' : undefined,
@@ -1073,8 +1245,8 @@ window.__ModuleLoader__.load({
           // rounded rings on the same footprint, so nothing pokes out of the card.
           transition: motion('background-color 110ms ease, box-shadow 160ms ease'),
           boxShadow: hit
-            ? 'inset 0 0 0 1px var(--dsw-alias-brand-primary)'
-            : (pressed && !disabled && !isOff ? 'inset 0 0 0 1px var(--dsw-alias-border-l2)' : 'none'),
+            ? 'inset 0 0 0 1px ' + T.c.accent
+            : (pressed && !disabled && !isOff ? 'inset 0 0 0 1px ' + T.c.hairlineStrong : 'none'),
         }),
       },
         h('div', { style: S.rowLine },
@@ -1100,7 +1272,34 @@ window.__ModuleLoader__.load({
               fontFamily: 'inherit',
             }),
           }, name),
-          h(SourceBadge, { skill }),
+          // 黄点：description 太短，AI 按描述选技能时选不中它。悬停说明原因。
+          descShort
+            ? h('span', {
+                'data-deck-no-insert': '',
+                title: 'description 太短（少于 20 字），AI 不好选它——点「编辑 SKILL.md」补全',
+                'aria-label': '描述过短',
+                style: {
+                  flex: '0 0 auto',
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  background: 'var(--gk-warning-fill, #D09A1E)',
+                },
+              })
+            : null,
+          // 用量：今天 N 次 / 昨天 / N 天前 / 从未。淡墨小字，数字等宽，不抢名字。
+          usage
+            ? h('span', {
+                style: {
+                  flex: '0 0 auto',
+                  fontSize: T.size.xs,
+                  letterSpacing: T.tracking.xs,
+                  color: T.c.mute,
+                  fontVariantNumeric: 'tabular-nums',
+                  whiteSpace: 'nowrap',
+                },
+              }, usage)
+            : null,
           // 打开目录: the same promise the settings page's 打开 makes, per row.
           // It carries the row's opt-out so one click stays one action — opening
           // a folder must never also paste a directive.
@@ -1167,14 +1366,14 @@ window.__ModuleLoader__.load({
                 paddingBottom: 2,
                 paddingLeft: 10,
                 border: 'none',
-                borderBottom: '1px solid var(--dsw-alias-border-l1)',
+                borderBottom: T.hair,
                 background: 'transparent',
                 font: 'inherit',
                 fontSize: T.size.sm,
                 width: '100%',
                 boxSizing: 'border-box',
                 outline: 'none',
-                color: 'var(--dsw-alias-label-secondary)',
+                color: T.c.body,
               }),
             })
           : note
@@ -1205,16 +1404,16 @@ window.__ModuleLoader__.load({
           padding: '8px 10px',
           borderRadius: T.radius.md,
           border: '1px solid ' + (severe
-            ? 'var(--dsw-alias-state-error-primary)'
+            ? T.c.accent
             : good
-              ? 'var(--dsw-alias-brand-primary)'
-              : 'var(--dsw-alias-border-l2)'),
-          background: 'var(--dsw-alias-bg-layer-2)',
+              ? T.c.primary
+              : T.c.hairlineStrong),
+          background: T.c.surface,
           color: severe
-            ? 'var(--dsw-alias-state-error-primary)'
+            ? T.c.accent
             : good
-              ? 'var(--dsw-alias-brand-primary)'
-              : 'var(--dsw-alias-label-secondary)',
+              ? T.c.body
+              : T.c.body,
           fontSize: T.size.sm,
           lineHeight: T.leading.body,
         },
@@ -1244,8 +1443,10 @@ window.__ModuleLoader__.load({
           padding: '0 15px',
           borderRadius: T.radius.sm,
           border: T.hairStrong,
-          background: hover && active ? 'var(--dsw-alias-interactive-bg-hover)' : 'transparent',
-          color: active ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-label-dimmed)',
+          background: hover && active ? T.c.primarySoft : 'transparent',
+          // 字色走墨刻 tokens：白天/夜读都由 --gk-* 保证对比度，不跟壳的 dsw 别名（
+          // 白天壳下 label-secondary 偏浅，压在面板的浅纸底上就看不清）。
+          color: active ? T.c.body : T.c.mute,
           fontSize: T.size.sm,
           fontFamily: 'inherit',
           cursor: active ? 'pointer' : 'default',
@@ -1294,11 +1495,11 @@ window.__ModuleLoader__.load({
           padding: 0,
           margin: 0,
           borderRadius: T.radius.pill,
-          border: '1px solid ' + (on ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l2)'),
-          background: on ? 'var(--dsw-alias-brand-primary)' : 'transparent',
+          border: '1px solid ' + (on ? T.c.primary : T.c.hairlineStrong),
+          background: on ? T.c.primary : 'transparent',
           cursor: active ? 'pointer' : 'progress',
           opacity: active ? 1 : 0.5,
-          outline: (hover || focused) && active ? '2px solid var(--dsw-alias-interactive-bg-hover)' : 'none',
+          outline: (hover || focused) && active ? '2px solid ' + T.c.primarySoft : 'none',
           outlineOffset: 1,
           transition: motion('background 150ms ease, border-color 150ms ease'),
         },
@@ -1312,7 +1513,7 @@ window.__ModuleLoader__.load({
             width: 10,
             height: 10,
             borderRadius: '50%',
-            background: on ? 'var(--dsw-alias-bg-layer-1, #fff)' : 'var(--dsw-alias-label-tertiary)',
+            background: on ? T.c.canvas : T.c.mute,
             transition: motion('left 150ms ease'),
           },
         }))
@@ -1328,75 +1529,6 @@ window.__ModuleLoader__.load({
      * skill file and the skill itself are untouched, so a wrong click costs an
      * arrangement, never a skill.
      */
-    /**
-     * Second level: one skill's SKILL.md, read in place. A sheet rather than a
-     * file-manager handoff — the pane stays put, and the same 18px / hairline
-     * language carries up a level. Esc and a click on the scrim both close it;
-     * the sheet swallows its own clicks so a drag inside never dismisses it.
-     */
-    function DetailSheet({ name, directory, data, error, loading, onClose, onOpenDir, onCopyPath }) {
-      useEffect(() => {
-        const onKey = (event) => {
-          if (event && event.key === 'Escape') onClose()
-        }
-        document.addEventListener('keydown', onKey)
-        return () => document.removeEventListener('keydown', onKey)
-      }, [onClose])
-
-      const originText = data && data.origin ? (ORIGIN_TEXT[data.origin] || '') : ''
-      const metaLine = [
-        originText,
-        data && typeof data.chars === 'number' ? data.chars + ' 字符' : '',
-      ].filter(Boolean).join(' · ')
-
-      return h('div', {
-        style: S.scrim,
-        onClick: onClose,
-        role: 'presentation',
-      },
-        h('div', {
-          style: S.sheet,
-          role: 'dialog',
-          'aria-modal': 'true',
-          'aria-label': name + ' 的详情',
-          onClick: (event) => event.stopPropagation(),
-        },
-          h('div', { style: S.sheetHead },
-            h('div', { style: { minWidth: 0 } },
-              h('div', { style: S.sheetTitle, title: name }, name),
-              metaLine ? h('div', { style: S.sheetMeta }, metaLine) : null),
-            h('button', {
-              type: 'button',
-              style: S.sheetClose,
-              title: '关闭（Esc）',
-              'aria-label': '关闭详情',
-              onClick: onClose,
-              onMouseDown: (event) => { event.currentTarget.style.transform = T.press },
-              onMouseUp: (event) => { event.currentTarget.style.transform = '' },
-              onMouseLeave: (event) => { event.currentTarget.style.transform = '' },
-            }, '\u2715')),
-          h('div', { style: S.sheetBody },
-            loading ? h('div', { style: S.sheetMuted }, '正在读 SKILL.md…') : null,
-            error ? h('div', { style: S.sheetError }, error) : null,
-            data && data.description
-              ? h('div', { style: S.sheetText }, data.description)
-              : null,
-            data && data.body
-              ? h('div', null,
-                  h('div', { style: S.sheetKicker }, 'SKILL.md'),
-                  h('pre', { style: S.sheetCode }, data.body))
-              : null,
-            data && data.truncated
-              ? h('div', { style: S.sheetMuted }, '正文超过 200000 字符，后面截掉了。')
-              : null),
-          h('div', { style: S.sheetFoot },
-            directory
-              ? h(TextButton, { label: '打开目录', title: '在文件管理器里打开这个技能的目录', onClick: onOpenDir })
-              : null,
-            directory
-              ? h(TextButton, { label: '复制路径', title: '把 SKILL.md 的路径复制到剪贴板', onClick: onCopyPath })
-              : null)))
-    }
 
     function SkillMenu({ at, skill, groups, currentGroup, onAssign, onNote, onOpen, onDetail, onClose }) {
       const name = String((skill && skill.name) || '')
@@ -1412,7 +1544,7 @@ window.__ModuleLoader__.load({
         onMouseDown: (event) => { event.currentTarget.style.transform = T.press },
         onMouseUp: (event) => { event.currentTarget.style.transform = '' },
         onMouseLeave: (event) => { event.currentTarget.style.transform = '' },
-        style: Object.assign({}, S.menuItem, danger ? { color: 'var(--dsw-alias-state-error-primary)' } : {}),
+        style: Object.assign({}, S.menuItem, danger ? { color: T.c.accent } : {}),
       }, label)
 
       return h('div', {
@@ -1523,6 +1655,14 @@ window.__ModuleLoader__.load({
       /** The one row currently being checked, so a second click cannot double-insert. */
       const [busyName, setBusyName] = useState('')
       /** The names the host says are switched off — drawn as the 已关闭 section. */
+      /** 搜索词：名字/描述/备注子串即时过滤。空串 = 全量。 */
+      const [query, setQuery] = useState('')
+      /** 排序态：group 分组序（默认）→ recent 最近用 → often 最常用，循环切换。 */
+      const [sortMode, setSortMode] = useState('group')
+      /** 面板模式：deck 技能台（默认）⇄ pairings 搭配管理。 */
+      const [mode, setMode] = useState('deck')
+      /** 搭配视图当前选中的搭配 id。 */
+      const [activePairing, setActivePairing] = useState('')
       const [hiddenNames, setHiddenNames] = useState([])
       /** Groups and per-skill notes. Display-only state, saved through the host. */
       const [panelData, setPanelData] = useState({ groups: [], skills: {} })
@@ -1799,6 +1939,94 @@ window.__ModuleLoader__.load({
 
       const closeDetail = useCallback(() => setDetail(null), [])
 
+      /* ---------------- 详情条操作：编辑 SKILL.md / 复制技能 / 让 AI 优化 -------- */
+
+      /** 进编辑模式：把详情载荷里的 SKILL.md 全文放进草稿。 */
+      const startEdit = useCallback(() => {
+        setDetail((prev) => (prev && prev.data && !prev.data.truncated
+          ? Object.assign({}, prev, { editing: true, draft: String(prev.data.body || ''), saveError: '' })
+          : prev))
+      }, [])
+
+      const changeDraft = useCallback((value) => {
+        setDetail((prev) => (prev ? Object.assign({}, prev, { draft: String(value == null ? '' : value) }) : prev))
+      }, [])
+
+      const cancelEdit = useCallback(() => {
+        setDetail((prev) => (prev ? Object.assign({}, prev, { editing: false, draft: '', saveError: '' }) : prev))
+      }, [])
+
+      /** 保存草稿：写回后关编辑模式、刷新列表，让新描述立刻落进行里。 */
+      const commitEdit = useCallback(() => {
+        setDetail((prev) => {
+          if (!prev || !prev.editing) return prev
+          postSaveSkill(prev.name, String(prev.draft || ''))
+            .then(() => {
+              if (!alive.current) return
+              setDetail((current) => (current && current.name === prev.name
+                ? Object.assign({}, current, { editing: false, draft: '', saveError: '', loading: true })
+                : current))
+              // 写回成功后正文可能变了：重读详情 + 重扫列表。
+              fetchDetail(prev.name).then((payload) => {
+                if (!alive.current) return
+                setDetail((current) => (current && current.name === prev.name
+                  ? Object.assign({}, current, { loading: false, data: payload })
+                  : current))
+              })
+              load()
+              setFeedback({ tone: 'ok', message: '已保存「' + prev.name + '」的 SKILL.md' })
+            })
+            .catch((thrown) => {
+              if (!alive.current) return
+              setDetail((current) => (current && current.name === prev.name
+                ? Object.assign({}, current, { saveError: String((thrown && thrown.message) || thrown) })
+                : current))
+            })
+          return Object.assign({}, prev, { saving: true, saveError: '' })
+        })
+      }, [load])
+
+      /** 复制技能：成功后刷新列表并提示新名字。 */
+      const copySkill = useCallback(() => {
+        setDetail((prev) => {
+          if (!prev) return prev
+          postCopySkill(prev.name)
+            .then((result) => {
+              if (!alive.current) return
+              load()
+              setFeedback({ tone: 'ok', message: '已复制为「' + String((result && result.name) || prev.name + '-copy') + '」，刷新后的列表里能看到' })
+            })
+            .catch((thrown) => {
+              if (!alive.current) return
+              setFeedback({ tone: 'error', message: String((thrown && thrown.message) || thrown) })
+            })
+          return prev
+        })
+      }, [load])
+
+      /** 让 AI 优化：优化指令模板 + SKILL.md 全文插进输入框，回车即让 AI 改。 */
+      const askOptimize = useCallback(() => {
+        setDetail((prev) => {
+          if (!prev || !prev.data) return prev
+          const body = String(prev.data.body || '')
+          const prompt = [
+            '请优化 DSH 技能「' + prev.name + '」的 SKILL.md。',
+            '这是一份 DeepSeek Harness 技能文档：把 description 改写得更准确（说清这个技能做什么、什么时候用），',
+            '正文结构按「输入契约 → 流程步骤 → 输出要求」重排，保持 frontmatter 其余字段不动，',
+            '改完把整份 SKILL.md 内容给我。以下是当前全文：',
+            '',
+            body,
+          ].join('\n')
+          const via = insertIntoComposer(prompt)
+          if (via) {
+            setFeedback({ tone: 'ok', message: '优化请求已插进输入框，回车就发给 AI' })
+          } else {
+            setFeedback({ tone: 'warn', message: '输入框还没准备好：回到会话后再点一次「让 AI 优化」' })
+          }
+          return prev
+        })
+      }, [])
+
       // A notice is a receipt, not a permanent banner: let it fade.
       useEffect(() => {
         if (!feedback) return undefined
@@ -1826,6 +2054,123 @@ window.__ModuleLoader__.load({
       const hiddenSkills = payload && Array.isArray(payload.hiddenSkills)
         ? payload.hiddenSkills
         : hiddenNames.map((name) => ({ name }))
+      // 搭配组合：panel state 的 pairings，缺省空数组。
+      const pairings = Array.isArray(panelData.pairings) ? panelData.pairings : []
+      const activePairingData = pairings.find((pairing) => pairing.id === activePairing) || null
+      // 名字 → entry 的映射：搭配成员的角色说明优先级 note > frontmatter role > description。
+      const skillByName = {}
+      for (const skill of skills.concat(hiddenSkills)) {
+        if (skill && skill.name && !skillByName[skill.name]) skillByName[skill.name] = skill
+      }
+
+      /* ---------------------- 搭配（pairings）管理 ---------------------- */
+
+      /** 新建一个空搭配并选中它。id 就地生成，与分组一致。 */
+      const createPairing = useCallback(() => {
+        const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)
+        const next = pairings.concat([{ id, name: '新搭配', members: [] }])
+        persistPanel(Object.assign({}, panelData, { pairings: next }))
+        setActivePairing(id)
+      }, [pairings, panelData])
+
+      const deletePairing = useCallback((id) => {
+        persistPanel(Object.assign({}, panelData, {
+          pairings: pairings.filter((pairing) => pairing.id !== id),
+        }))
+        setActivePairing('')
+        setFeedback({ tone: 'ok', message: '已删除这个搭配（成员技能本身不受影响）' })
+      }, [pairings, panelData])
+
+      const renamePairing = useCallback((id, name) => {
+        const clean = String(name == null ? '' : name).trim()
+        if (!clean) return
+        persistPanel(Object.assign({}, panelData, {
+          pairings: pairings.map((pairing) => (pairing.id === id ? Object.assign({}, pairing, { name: clean }) : pairing)),
+        }))
+      }, [pairings, panelData])
+
+      /** 整批替换一个搭配的成员序列（增删排序都走这里，一次写盘）。 */
+      const updateMembers = useCallback((id, members) => {
+        persistPanel(Object.assign({}, panelData, {
+          pairings: pairings.map((pairing) => (pairing.id === id ? Object.assign({}, pairing, { members }) : pairing)),
+        }))
+      }, [pairings, panelData])
+
+      const addMember = useCallback((id, name) => {
+        const pairing = pairings.find((entry) => entry.id === id)
+        if (!pairing) return
+        if (pairing.members.some((member) => member.name === name)) {
+          setFeedback({ tone: 'warn', message: '「' + name + '」已经在这个搭配里' })
+          return
+        }
+        updateMembers(id, pairing.members.concat([{ name, note: '' }]))
+      }, [pairings, updateMembers])
+
+      const removeMember = useCallback((id, name) => {
+        const pairing = pairings.find((entry) => entry.id === id)
+        if (!pairing) return
+        updateMembers(id, pairing.members.filter((member) => member.name !== name))
+      }, [pairings, updateMembers])
+
+      const moveMember = useCallback((id, index, delta) => {
+        const pairing = pairings.find((entry) => entry.id === id)
+        if (!pairing) return
+        const next = pairing.members.slice()
+        const target = index + delta
+        if (target < 0 || target >= next.length) return
+        const swapped = next[target]
+        next[target] = next[index]
+        next[index] = swapped
+        updateMembers(id, next)
+      }, [pairings, updateMembers])
+
+      const setMemberNote = useCallback((id, name, note) => {
+        const pairing = pairings.find((entry) => entry.id === id)
+        if (!pairing) return
+        updateMembers(id, pairing.members.map((member) => (member.name === name ? Object.assign({}, member, { note: String(note == null ? '' : note).trim() }) : member)))
+      }, [pairings, updateMembers])
+
+      /**
+       * 插入整套：按成员顺序逐条 /check，失效成员跳过并在提示里说明，
+       * 其余按顺序写进输入框（一次 setDraft 放整组，保持顺序、一次粘贴）。
+       */
+      const insertPairing = useCallback((pairing) => {
+        if (!pairing || !Array.isArray(pairing.members) || pairing.members.length === 0) return
+        setBusyName(pairing.id)
+        setFeedback(null)
+        Promise.all(pairing.members.map((member) =>
+          fetchCheck(member.name).then((check) => ({ member, ok: check.ok === true, invocation: typeof check.invocation === 'string' ? check.invocation : '' }))
+            .catch(() => ({ member, ok: false, invocation: '' }))))
+          .then((results) => {
+            if (!alive.current) return
+            const usable = results.filter((entry) => entry.ok)
+            const skipped = results.filter((entry) => !entry.ok).map((entry) => entry.member.name)
+            if (usable.length === 0) {
+              setFeedback({ tone: 'error', message: '这个搭配的成员全都失效了（可能已被删除或关闭），没插入任何指令' })
+              return
+            }
+            const text = usable.map((entry) => (entry.invocation || '/' + entry.member.name)).join('')
+            const via = insertIntoComposer(text)
+            if (via) {
+              const note = '已插入 ' + usable.length + ' 条指令'
+                + (skipped.length > 0 ? '；跳过失效成员：' + skipped.join('、') : '')
+              setFeedback({ tone: skipped.length > 0 ? 'warn' : 'ok', message: note })
+            } else {
+              pendingInsert = { text, name: pairing.id, sessionId: String(sessionId || '') }
+              setFeedback({ tone: 'warn', message: '输入框还没准备好，整组指令已记下：回到这个会话后自动插入' })
+            }
+          })
+          .catch((error) => {
+            if (!alive.current) return
+            setFeedback({ tone: 'error', message: String((error && error.message) || error) })
+          })
+          .then(() => {
+            if (alive.current) setBusyName('')
+          })
+      }, [sessionId])
+
+
+      /** 用量的相对时间文案：今天 N 次 / 昨天 / N 天前 / 从未。 */
       // Folders the scanner refused. Silent skipping reads as "the plugin is
       // broken", so the reason is on screen next to the button that rescanned.
       const skippedList = payload && Array.isArray(payload.skipped) ? payload.skipped : []
@@ -1850,21 +2195,32 @@ window.__ModuleLoader__.load({
       const buckets = groups.map((group) => ({
         id: group.id,
         title: group.name,
-        items: skills.filter((skill) => groupOf(skill.name) === group.id),
+        items: sortByMode(skills.filter((skill) => groupOf(skill.name) === group.id
+          && matchesQuery(skill.name, skill)), 'group'),
       }))
       buckets.push({
         id: '',
         title: groups.length > 0 ? '未分组' : '已启用',
-        items: skills.filter((skill) => {
+        items: sortByMode(skills.filter((skill) => {
           const assigned = groupOf(skill.name)
-          return !assigned || !knownGroupIds.has(assigned)
-        }),
+          if (assigned && knownGroupIds.has(assigned)) return false
+          return matchesQuery(skill.name, skill)
+        }), 'group'),
+      })
+      // 关掉的技能是自己的一个段：不开的技能也要能找到、能再打开，
+      //「关掉＝消失」会让人以为文件被删了。
+      buckets.push({
+        id: '__hidden__',
+        title: '已关闭',
+        items: sortByMode(hiddenSkills.filter((skill) => matchesQuery(skill.name, skill)), 'group'),
       })
       const showEmpty = payload && skills.length === 0 && !failure
       // List empty because everything in it was switched off reads differently
       // from a data directory nobody has filled yet — say which one it is.
       const allHidden = skills.length === 0 && hiddenNames.length > 0
 
+      /** 当前选中的分组：__all__ 全部，__ungrouped__ 未分组，其他 = 分组 id。 */
+      const [activeGroupId, setActiveGroupId] = useState('__all__')
       // Two lines, like the host's own sub-nav: a 21px title and one meta line
       // that carries the count. Actions sit to the right, not in the flow.
       const headerMetaText = loading && !payload
@@ -1874,34 +2230,251 @@ window.__ModuleLoader__.load({
           // otherwise would make a switched-off skill look deleted.
           ? skills.length + ' 个已启用 · ' + hiddenNames.length + ' 个已关闭'
           : skills.length + ' 个技能 · 点名字插入指令'
+      // 用量表：list 载荷里的 usage（{ [name]: { count, lastUsed } }），没有就是空。
+      const usageMap = payload && payload.usage && typeof payload.usage === 'object' ? payload.usage : {}
+      function usageText(name) {
+        const hit = usageMap[name]
+        if (!hit || !(hit.count > 0)) return '从未'
+        if (typeof hit.lastUsed !== 'string' || !hit.lastUsed) return String(hit.count) + ' 次'
+        const then = new Date(hit.lastUsed)
+        if (isNaN(then.getTime())) return String(hit.count) + ' 次'
+        const now = new Date()
+        const dayMs = 24 * 60 * 60 * 1000
+        const startOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+        const days = Math.floor((startOf(now) - startOf(then)) / dayMs)
+        if (days <= 0) return '今天 ' + hit.count + ' 次'
+        if (days === 1) return '昨天 ' + hit.count + ' 次'
+        return days + ' 天前 · ' + hit.count + ' 次'
+      }
 
-      return h('div', { style: S.root },
-        h('div', { style: S.header },
-          h('div', { style: S.headerText },
-            h('h2', { style: S.headerTitle }, '画图技能'),
-            h('div', {
-              style: S.headerMeta,
-              title: '点技能名把 /技能名 插进输入框，回车就加载',
-            }, headerMetaText)),
-          h('div', { style: S.headerActions },
+      /** 排序比较器：三态循环。未用过的技能在 recent/often 下都垫底。 */
+      function sortByMode(items, mode) {
+        if (mode === 'group') return items
+        const keyed = items.map((skill) => {
+          const hit = usageMap[String((skill && skill.name) || '')]
+          const count = hit && hit.count > 0 ? hit.count : -1
+          const last = hit && typeof hit.lastUsed === 'string' ? hit.lastUsed : ''
+          const lastMs = last ? (new Date(last).getTime() || 0) : -1
+          return { skill, count, lastMs }
+        })
+        keyed.sort((a, b) => {
+          if (mode === 'recent') return (b.lastMs - a.lastMs) || a.skill.name.localeCompare(b.skill.name)
+          return (b.count - a.count) || a.skill.name.localeCompare(b.skill.name)
+        })
+        return keyed.map((entry) => entry.skill)
+      }
+
+      /** 搜索词命中：名字/描述/备注任一子串（大小写不敏感）。空词全过。 */
+      function matchesQuery(name, skill) {
+        const q = query.trim().toLowerCase()
+        if (!q) return true
+        const hay = [
+          name,
+          String((skill && skill.description) || ''),
+          noteOf(name),
+        ].join('\n').toLowerCase()
+        return hay.includes(q)
+      }
+
+      // 选中分组过滤：__all__ 全量；__ungrouped__ 只有未分组段；其他只留该组。
+      const visibleBuckets = activeGroupId === '__all__'
+        ? buckets
+        : activeGroupId === '__ungrouped__'
+          ? buckets.filter((bucket) => bucket.id === '')
+          : buckets.filter((bucket) => bucket.id === activeGroupId)
+
+      // T7：上次选中的分组与排序态，从 panel state 恢复一次（面板打开时）。
+      const uiRestored = useRef(false)
+      useEffect(() => {
+        if (typeof process !== 'undefined' && process.env && process.env.DECK_TRACE) console.log('TRACE restore-effect ran', { hasPanel: !!(payload && payload.panel) })
+        if (uiRestored.current || !payload || !payload.panel) return
+        const ui = payload.panel.ui || {}
+        if (ui.activeGroup) {
+          setActiveGroupId(ui.activeGroup)
+          setActivePairing(ui.activeGroup.startsWith('p') ? ui.activeGroup : '')
+        }
+        if (ui.sortMode) setSortMode(ui.sortMode)
+        // 第一次拿到 panel 就算恢复完成：没有记忆也从这一刻开始记录变化。
+        uiRestored.current = true
+      }, [payload])
+
+      // T7：分组/排序变化时写回 panel state（防抖由 persistPanel 的写盘节奏承担）。
+      useEffect(() => {
+        if (!uiRestored.current || !payload) return
+        const ui = { activeGroup: activeGroupId, sortMode }
+        if (payload.panel && payload.panel.ui
+          && payload.panel.ui.activeGroup === ui.activeGroup
+          && payload.panel.ui.sortMode === ui.sortMode) return
+        setPanelData((previous) => Object.assign({}, previous, { ui }))
+        persistPanel(Object.assign({}, panelData, { ui }))
+      }, [activeGroupId, sortMode])
+
+
+      if (mode === 'pairings') {
+        return h('div', { style: S.deck },
+          // ── 左：搭配导航 ──
+          h('div', { style: S.nav },
+            h('div', { style: S.navHead },
+              h('div', { style: S.navTitle }, '技能搭配'),
+              h('div', { style: S.navSub }, pairings.length + ' 套组合 · 一键插入整套指令')),
+            h('nav', { role: 'navigation', style: S.navGroups },
+              pairings.map((pairing) => h('button', {
+                key: 'pair-' + pairing.id,
+                style: Object.assign({}, S.navItem, activePairing === pairing.id ? S.navItemOn : {}),
+                onClick: () => setActivePairing(pairing.id),
+              },
+                h('span', { style: S.navDot, 'data-on': activePairing === pairing.id ? 'true' : 'false' }),
+                h('span', { style: S.navName }, pairing.name),
+                h('span', { style: S.navCount }, String((pairing.members || []).length))))),
+            h('div', { style: S.navFoot },
+              h(TextButton, { label: '新建搭配', title: '建一个空搭配，再把技能加进去', onClick: createPairing }),
+              h(TextButton, { label: '返回技能台', title: '回到技能列表', onClick: () => setMode('deck') }))),
+
+          // ── 右：搭配详情 ──
+          h('div', { style: S.deckMain },
+            feedback ? h(Notice, feedback) : null,
+            activePairingData
+              ? h('div', null,
+                  h('div', { style: S.pairHead },
+                    h('span', { style: S.pairTitle }, activePairingData.name),
+                    h(TextButton, {
+                      label: busyName === activePairingData.id ? '插入中…' : '＋插入整套指令',
+                      title: '按成员顺序把每条 /指令 插进输入框（失效成员跳过）',
+                      disabled: Boolean(busyName),
+                      onClick: () => insertPairing(activePairingData),
+                    }),
+                    h(TextButton, { label: '删除搭配', title: '解散这个组合（成员技能不受影响）', onClick: () => deletePairing(activePairingData.id) })),
+                  h('div', { style: S.pairHint },
+                    '一次调用加载一组技能。角色说明优先级：成员备注 > SKILL.md 的 role 字段 > description。'),
+                  h('div', { style: S.pairList },
+                    h('section', { style: S.pairCard },
+                      h('div', { style: S.pairCardHead },
+                        h('span', { style: S.pairName }, '组合成员 · 按加载顺序')),
+                      h('div', { style: S.pairBody },
+                        (activePairingData.members || []).length === 0
+                          ? h('div', { style: S.pairEmpty }, '还没有成员。点下面的「添加成员」把技能加进来。')
+                          : (activePairingData.members || []).map((member, index) => h('div', { key: member.name, style: S.pairMember },
+                              h('span', { style: S.pairDot }),
+                              h('span', {
+                                title: String((skillByName[member.name] && skillByName[member.name].description) || ''),
+                                style: { flex: 'none', whiteSpace: 'nowrap', fontFamily: T.mono, fontSize: T.size.xs, color: T.c.ink },
+                              }, member.name),
+                              h('span', {
+                                style: Object.assign({}, S.pairRole, { minWidth: 0 }),
+                                title: String((member.note)
+                                  ? '成员备注（就地覆盖）'
+                                  : (skillByName[member.name] && skillByName[member.name].role)
+                                    ? '来自 SKILL.md 的 role 字段'
+                                    : '来自 SKILL.md 的 description（还没有 role 字段）'),
+                              },
+                                String(((member.note)
+                                  || (skillByName[member.name] && skillByName[member.name].role)
+                                  || (skillByName[member.name] && skillByName[member.name].description)
+                                  || '').length > 40
+                                  ? (member.note || (skillByName[member.name] && skillByName[member.name].role) || (skillByName[member.name] && skillByName[member.name].description) || '').slice(0, 40) + '…'
+                                  : (member.note || (skillByName[member.name] && skillByName[member.name].role) || (skillByName[member.name] && skillByName[member.name].description) || ''))),
+                              h(TextButton, { label: '↑', title: '上移（更早加载）', disabled: index === 0, onClick: () => moveMember(activePairingData.id, index, -1) }),
+                              h(TextButton, { label: '↓', title: '下移（更晚加载）', disabled: index === (activePairingData.members || []).length - 1, onClick: () => moveMember(activePairingData.id, index, 1) }),
+                              h(TextButton, { label: '×', title: '移除（技能本身不受影响）', onClick: () => removeMember(activePairingData.id, member.name) })))),
+                      h('div', { style: S.pairActs },
+                        h('select', {
+                          'aria-label': '添加成员',
+                          value: '',
+                          onChange: (event) => {
+                            const name = String((event && event.target && event.target.value) || '')
+                            if (name) addMember(activePairingData.id, name)
+                          },
+                          style: Object.assign({}, S.searchInput, { width: 'auto', flex: '1 1 auto', maxWidth: 340, textOverflow: 'ellipsis' }),
+                        },
+                          h('option', { value: '' }, '＋添加成员…'),
+                          skills.map((skill) => {
+                            const sName = String((skill && skill.name) || '')
+                            const role = String((skill && skill.role) || '').trim()
+                            const desc = String((skill && skill.description) || '').replace(/\s+/g, ' ').trim()
+                            const raw = role || desc
+                            const label = raw.length > 24 ? raw.slice(0, 24) + '…' : raw
+                            return h('option', { key: sName, value: sName }, sName + (label ? ' · ' + label : ''))
+                          }))),
+                      h('div', { style: S.pairActs },
+                        h('input', {
+                          type: 'text',
+                          value: activePairingData.name,
+                          'aria-label': '搭配名称',
+                          onChange: (event) => renamePairing(activePairingData.id, event && event.target && event.target.value),
+                          placeholder: '搭配名称（如：二次元全套）',
+                          style: Object.assign({}, S.searchInput, { flex: '1 1 auto' }),
+                          })))))
+              : h('div', { style: S.pairEmpty }, '左边选一个搭配，或点「新建搭配」。')))
+      }
+
+      return h('div', { style: S.deck },
+        // ── 左：分组导航 ──
+        h('div', { style: S.nav },
+          h('div', { style: S.navHead },
+            h('div', { style: S.navTitle }, '画图技能'),
+            h('div', { style: S.navSub, title: '点技能名把 /技能名 插进输入框，回车就加载' }, headerMetaText)),
+          h('nav', { role: 'navigation', style: S.navGroups },
+            h('button', {
+              style: Object.assign({}, S.navItem, activeGroupId === '__all__' ? S.navItemOn : {}),
+              onClick: () => setActiveGroupId('__all__'),
+            },
+              h('span', { style: S.navDot, 'data-on': activeGroupId === '__all__' ? 'true' : 'false' }),
+              h('span', { style: S.navName }, '全部'),
+              h('span', { style: S.navCount }, String(buckets.reduce((sum, bucket) => sum + bucket.items.length, 0)))),
+            buckets.map((bucket) => h('button', {
+              key: 'nav-' + (bucket.id || 'ungrouped'),
+              style: Object.assign({}, S.navItem, activeGroupId === (bucket.id === '' ? '__ungrouped__' : bucket.id) ? S.navItemOn : {}),
+              onClick: () => setActiveGroupId(bucket.id === '' ? '__ungrouped__' : bucket.id),
+            },
+              h('span', { style: S.navDot, 'data-on': activeGroupId === (bucket.id === '' ? '__ungrouped__' : bucket.id) ? 'true' : 'false' }),
+              h('span', { style: S.navName }, bucket.title),
+              h('span', { style: S.navCount }, String(bucket.items.length))))),
+          h('div', { style: S.navFoot },
             h(TextButton, {
               label: groupsOpen ? '收起分组' : '分组管理',
               title: '建分组、改名、删除；右键技能可以移进分组',
               onClick: () => setGroupsOpen((open) => !open),
             }),
             h(TextButton, {
+              label: '技能搭配',
+              title: '把常用技能组合存成命名搭配，一键插入整套指令',
+              onClick: () => setMode('pairings'),
+            }),
+            h(TextButton, {
+              label: '数据目录',
+              title: '在文件管理器里打开数据目录（AI 放文件即导入）',
+              onClick: () => openDirectoryNote(dataDir),
+            }))),
+
+        // ── 右：列表区 ──
+        h('div', { style: S.deckMain },
+          h('div', { style: S.mainHead },
+            h('div', { style: S.searchWrap },
+              h('input', {
+                type: 'search',
+                value: query,
+                placeholder: '搜技能名、描述、备注…',
+                'aria-label': '搜索技能',
+                onChange: (event) => setQuery(String((event && event.target && event.target.value) || '')),
+                style: S.searchInput,
+              })),
+            h(TextButton, {
+              label: sortMode === 'group' ? '分组序' : sortMode === 'recent' ? '最近用' : '最常用',
+              title: '切换排序：分组序 → 最近用 → 最常用',
+              onClick: () => setSortMode(sortMode === 'group' ? 'recent' : sortMode === 'recent' ? 'often' : 'group'),
+            }),
+            h(TextButton, {
               label: loading ? '刷新中' : '刷新',
               title: '重新扫描数据目录',
               disabled: loading,
               onClick: load,
-            }))),
-        h('div', { style: S.body },
+            })),
           feedback ? h(Notice, feedback) : null,
           notice ? h(Notice, notice) : null,
           !payload && loading
             ? h('div', { style: S.empty }, h('div', { style: S.emptyTitle }, '正在读取数据目录…'))
             : null,
-          showEmpty
+          showEmpty && visibleBuckets.every((bucket) => bucket.items.length === 0)
             ? h('div', { style: S.empty },
                 h('div', { style: S.emptyTitle }, allHidden
                   ? '技能都被关掉了（' + hiddenNames.length + ' 个）'
@@ -1909,8 +2482,8 @@ window.__ModuleLoader__.load({
                 dataDir ? h('div', { style: Object.assign({}, S.mono, { marginBottom: 2 }) }, dataDir) : null,
                 skillsDir ? h('div', { style: S.mono }, skillsDir) : null,
                 h('div', { style: S.hint }, allHidden
-                  ? '技能文件夹都还在原地，在下面的「已关闭」里把它们打开就回到已启用。'
-                  : '把带 SKILL.md 的技能文件夹放进技能目录，点右上角「刷新」就会出现在这里。'))
+                  ? '技能文件夹都还在原地，在「已关闭」组里把它们打开就回到已启用。'
+                  : '把带 SKILL.md 的技能文件夹放进技能目录，点「刷新」就会出现在这里；AI 也可以直接帮你放。'))
             : null,
           groupsOpen
             ? h(GroupManager, {
@@ -1922,102 +2495,128 @@ window.__ModuleLoader__.load({
                 })),
               })
             : null,
-          skills.length > 0
-            ? buckets.map((bucket) => (bucket.items.length === 0
-                ? null
-                : h('section', { key: 'bucket-' + bucket.id, style: S.groupCard },
-                    h('div', { style: S.groupHead },
-                      h('div', { style: S.groupTitle }, bucket.title),
-                      h('div', { style: S.groupCount }, String(bucket.items.length))),
-                    h('div', { role: 'list', style: S.groupList },
-                          bucket.items.map((skill, index) => h(SkillRow, {
-                            key: String((skill && skill.name) || index),
-                            skill,
-                            note: noteOf(skill.name),
-                            hit: hitName === String((skill && skill.name) || ''),
-                            noteFresh: freshNote === String((skill && skill.name) || ''),
-                            editingNote: noteEdit === String((skill && skill.name) || ''),
-                            noteDraft,
-                            onNoteChange: setNoteDraft,
-                            onNoteCommit: commitNote,
-                            onNoteCancel: cancelNote,
-                            last: index === bucket.items.length - 1,
-                            busy: Boolean(busyName),
-                            onActivate: insert,
-                            onToggle: toggleHidden,
-                            onOpen: openSkillDir,
-                            onMenu: (event, target) => {
-                              const src = (event && event.nativeEvent) || event || {}
-                              setMenu({
-                                x: Number(src.clientX || 0),
-                                y: Number(src.clientY || 0),
-                                skill: target,
-                              })
+          h('div', { style: S.list },
+              visibleBuckets.map((bucket) => (bucket.items.length === 0
+                  ? null
+                  : h('section', { key: 'bucket-' + bucket.id, style: S.groupCard },
+                      h('div', { style: S.groupHead },
+                        h('div', { style: S.groupTitle }, bucket.title),
+                        h('div', { style: S.groupCount }, String(bucket.items.length))),
+                      h('div', { role: 'list', style: S.groupList },
+                            sortByMode(bucket.items, sortMode).map((skill, index) => h(SkillRow, {
+                              key: String((skill && skill.name) || index),
+                              skill,
+                              off: bucket.id === '__hidden__',
+                              note: noteOf(skill.name),
+                              usage: usageText(String((skill && skill.name) || '')),
+                              descShort: Boolean(skill && skill.descShort),
+                              hit: hitName === String((skill && skill.name) || ''),
+                              noteFresh: freshNote === String((skill && skill.name) || ''),
+                              editingNote: noteEdit === String((skill && skill.name) || ''),
+                              noteDraft,
+                              onNoteChange: setNoteDraft,
+                              onNoteCommit: commitNote,
+                              onNoteCancel: cancelNote,
+                              last: index === sortByMode(bucket.items, sortMode).length - 1,
+                              busy: Boolean(busyName),
+                              onActivate: insert,
+                              onToggle: toggleHidden,
+                              onOpen: openSkillDir,
+                              onMenu: (event, target) => {
+                                const src = (event && event.nativeEvent) || event || {}
+                                setMenu({
+                                  x: Number(src.clientX || 0),
+                                  y: Number(src.clientY || 0),
+                                  skill: target,
+                                })
+                              },
+                            }))))))
+          ),
+            skippedList.length > 0
+              ? h('section', { style: S.groupCard },
+                  h('div', { style: S.groupHead },
+                    h('div', { style: S.groupTitle }, '跳过'),
+                    h('div', { style: S.groupCount }, String(skippedList.length))),
+                  h('div', { role: 'list', style: S.groupList },
+                    skippedList.map((item, index) => h('div', {
+                      key: String((item && item.dir) || index),
+                      role: 'listitem',
+                      style: Object.assign({}, S.row, {
+                        borderBottom: index === skippedList.length - 1 ? 'none' : T.hair,
+                      }),
+                    },
+                      h('div', { style: S.rowLine },
+                        h('span', { style: Object.assign({}, S.name, { flex: '1 1 auto', minWidth: 0 }), title: String((item && item.dir) || '') },
+                          String((item && item.dir) || '')),
+                        h('span', { style: Object.assign({}, S.desc, { flex: '0 1 auto', textAlign: 'right' }) },
+                          String((item && item.reason) || '')))))))
+            : null,
+          // ── 底部详情条：选中技能的完整描述与快捷操作，替代遮罩弹窗 ──
+          detail
+            ? h('div', { style: S.detailBar },
+                h('div', { style: S.detailHead },
+                  h('span', { style: S.detailTitle }, String(detail.name || '')),
+                  h(TextButton, { label: '关闭', title: '收起详情', onClick: closeDetail })),
+                detail.loading
+                  ? h('div', { style: S.detailFull }, '正在读取 SKILL.md…')
+                  : detail.error
+                    ? h('div', { style: Object.assign({}, S.detailFull, { color: T.c.accent }) }, '读不到：' + String(detail.error))
+                    : detail.editing
+                      ? h('div', null,
+                          h('textarea', {
+                            value: String(detail.draft || ''),
+                            'aria-label': 'SKILL.md 编辑',
+                            rows: 8,
+                            onChange: (event) => changeDraft(event && event.target && event.target.value),
+                            onKeyDown: (event) => {
+                              if (event && event.key === 'Escape') {
+                                if (typeof event.preventDefault === 'function') event.preventDefault()
+                                cancelEdit()
+                              }
                             },
-                          }))))))
+                            style: S.detailEditor,
+                          }),
+                          detail.saveError
+                            ? h('div', { style: Object.assign({}, S.detailFull, { color: T.c.accent }) }, '保存没成功：' + String(detail.saveError))
+                            : null,
+                          h('div', { style: S.detailActs },
+                            h(TextButton, {
+                              label: detail.saving ? '保存中…' : '保存',
+                              title: '写回 SKILL.md（Esc 取消编辑）',
+                              disabled: Boolean(detail.saving),
+                              onClick: commitEdit,
+                            }),
+                            h(TextButton, { label: '取消', title: '放弃改动', disabled: Boolean(detail.saving), onClick: cancelEdit })))
+                      : h('div', null,
+                          h('div', { style: S.detailFull }, String((detail.data && detail.data.description) || '')),
+                          h('div', { style: S.detailActs },
+                            h(TextButton, {
+                              label: '编辑 SKILL.md',
+                              title: (detail.data && detail.data.truncated)
+                                ? '正文太长（超过详情接口上限），请直接改文件'
+                                : '在详情条里编辑并保存 SKILL.md',
+                              disabled: Boolean(detail.data && detail.data.truncated),
+                              onClick: startEdit,
+                            }),
+                            h(TextButton, { label: '复制技能', title: '整目录复制为 <名字>-copy 新技能', onClick: copySkill }),
+                            h(TextButton, { label: '让 AI 优化', title: '把 SKILL.md 全文包装成优化请求插进输入框', onClick: askOptimize }),
+                            h(TextButton, { label: '打开目录', title: '在文件管理器里打开这个技能目录', onClick: () => openSkillDir({ name: detail.name, directory: detail.directory }) }),
+                            h(TextButton, { label: '复制路径', title: '复制 SKILL.md 路径', onClick: () => copyText(skillManifest({ directory: detail.directory })) }))))
             : null,
-          skippedList.length > 0
-            ? h('section', { style: S.groupCard },
-                h('div', { style: S.groupHead },
-                  h('div', { style: S.groupTitle }, '跳过'),
-                  h('div', { style: S.groupCount }, String(skippedList.length))),
-                h('div', { role: 'list', style: S.groupList },
-                  skippedList.map((item, index) => h('div', {
-                    key: String((item && item.dir) || index),
-                    role: 'listitem',
-                    style: Object.assign({}, S.row, {
-                      borderBottom: index === skippedList.length - 1 ? 'none' : T.hair,
-                    }),
-                  },
-                    h('div', { style: S.rowLine },
-                      h('span', { style: Object.assign({}, S.name, { flex: '1 1 auto', minWidth: 0 }), title: String((item && item.dir) || '') },
-                        String((item && item.dir) || '')),
-                      h('span', { style: Object.assign({}, S.desc, { flex: '0 1 auto', textAlign: 'right' }) },
-                        String((item && item.reason) || '')))))))
-            : null,
-          hiddenSkills.length > 0
-            ? h('section', { style: S.groupCard },
-                h('div', { style: S.groupHead },
-                  h('div', { style: S.groupTitle }, '已关闭'),
-                  h('div', { style: S.groupCount }, String(hiddenSkills.length))),
-                h('div', { role: 'list', style: S.groupList },
-                  hiddenSkills.map((skill, index) => h(SkillRow, {
-                    key: String((skill && skill.name) || index),
-                    skill,
-                    off: true,
-                    last: index === hiddenSkills.length - 1,
-                    busy: Boolean(busyName),
-                    onActivate: insert,
-                    onToggle: toggleHidden,
-                    onOpen: openSkillDir,
-                  }))))
+          menu
+            ? h(SkillMenu, {
+                at: { x: Math.max(8, menu.x), y: Math.max(8, menu.y) },
+                skill: menu.skill,
+                groups,
+                currentGroup: menu.skill ? groupOf(menu.skill.name) : '',
+                onAssign: (name, groupId) => setSkillField(name, { group: groupId }),
+                onNote: askNote,
+                onOpen: openSkillDir,
+                onDetail: openDetail,
+                onClose: () => setMenu(null),
+              })
             : null,
         ),
-        menu
-          ? h(SkillMenu, {
-              at: { x: Math.max(8, menu.x), y: Math.max(8, menu.y) },
-              skill: menu.skill,
-              groups,
-              currentGroup: menu.skill ? groupOf(menu.skill.name) : '',
-              onAssign: (name, groupId) => setSkillField(name, { group: groupId }),
-              onNote: askNote,
-              onOpen: openSkillDir,
-              onDetail: openDetail,
-              onClose: () => setMenu(null),
-            })
-          : null,
-        detail
-          ? h(DetailSheet, {
-              name: detail.name,
-              directory: detail.directory,
-              data: detail.data,
-              error: detail.error,
-              loading: detail.loading,
-              onClose: closeDetail,
-              onOpenDir: () => openSkillDir({ name: detail.name, directory: detail.directory }),
-              onCopyPath: () => copyText(skillManifest({ directory: detail.directory })),
-            })
-          : null,
       )
     }
 
@@ -2031,7 +2630,7 @@ window.__ModuleLoader__.load({
         h('code', {
           title: empty ? '宿主还没报出这个路径' : value,
           style: empty
-            ? Object.assign({}, S.pathText, { fontStyle: 'italic', color: 'var(--dsw-alias-label-caption)' })
+            ? Object.assign({}, S.pathText, { fontStyle: 'italic', color: T.c.mute })
             : S.pathText,
         }, empty ? '宿主还没报出这个路径' : value),
         h(TextButton, { label: '复制', title: '复制这个绝对路径', disabled: empty, onClick: () => onCopy(value) }),
@@ -2058,9 +2657,9 @@ window.__ModuleLoader__.load({
           height: 25,
           padding: '0 10px',
           borderRadius: T.radius.sm,
-          border: '1px solid var(--dsw-alias-brand-primary)',
-          background: hover && active ? 'var(--dsw-alias-brand-primary)' : 'transparent',
-          color: hover && active ? 'var(--dsw-alias-bg-layer-1, #fff)' : 'var(--dsw-alias-brand-primary)',
+          border: '1px solid ' + T.c.accent,
+          background: hover && active ? T.c.accent : 'transparent',
+          color: hover && active ? T.c.canvas : T.c.accent,
           fontSize: T.size.sm,
           fontWeight: T.weight.strong,
           fontFamily: 'inherit',
@@ -2070,26 +2669,6 @@ window.__ModuleLoader__.load({
       }, label)
     }
 
-    /** 补了 / 跳过 / 失败, each with the names behind the number. */
-    function RestoreSummary({ result }) {
-      const seeded = Array.isArray(result.seeded) ? result.seeded : []
-      const skipped = Array.isArray(result.skipped) ? result.skipped : []
-      const failed = Array.isArray(result.failed) ? result.failed : []
-      const line = (prefix, names, suffix) => names.length === 0
-        ? prefix + ' 0 个' + (suffix || '')
-        : prefix + ' ' + names.length + ' 个' + (suffix || '') + '：' + names.join('、')
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 3 } },
-        h('div', { style: S.statLine }, line('补了', seeded)),
-        h('div', { style: S.statLine }, line('跳过', skipped, '（原本就在，一个字节没动）')),
-        failed.length === 0
-          ? h('div', { style: S.statLine }, '失败 0 个')
-          : h('div', null,
-              h('div', { style: Object.assign({}, S.statLine, { color: 'var(--dsw-alias-state-error-primary)' }) }, '失败 ' + failed.length + ' 个：'),
-              failed.map((item, index) => h('div', {
-                key: (item && item.name) || index,
-                style: Object.assign({}, S.nameList, { color: 'var(--dsw-alias-state-error-primary)' }),
-              }, '· ' + String((item && item.name) || '（没有名字）') + ' — ' + String((item && item.reason) || '没有给出原因')))))
-    }
 
     /**
      * The settings page: where the deck keeps its files, and the two repairs a
@@ -2101,13 +2680,8 @@ window.__ModuleLoader__.load({
       const [payload, setPayload] = useState(null)
       const [failure, setFailure] = useState('')
       const [loading, setLoading] = useState(true)
-      /** The last copy / open / restore receipt. */
+      /** The last copy / open receipt. */
       const [note, setNote] = useState(null)
-      /** Two-step: the button arms first, nothing touches the disk until 确认. */
-      const [confirming, setConfirming] = useState(false)
-      const [restoring, setRestoring] = useState(false)
-      /** The last restore's own numbers, kept until the next one replaces it. */
-      const [restore, setRestore] = useState(null)
       const alive = useRef(true)
 
       useEffect(() => {
@@ -2152,39 +2726,6 @@ window.__ModuleLoader__.load({
         })
       }, [])
 
-      const runRestore = useCallback(() => {
-        if (restoring) return
-        setRestoring(true)
-        setConfirming(false)
-        setRestore(null)
-        setNote(null)
-        postRestore()
-          .then((result) => {
-            if (!alive.current) return
-            setRestore(result)
-            if (Array.isArray(result.skills)) {
-              // Straight from the host: the restored row and the page it lands on
-              // cannot disagree.
-              setPayload((previous) => (previous ? Object.assign({}, previous, { skills: result.skills }) : previous))
-            } else {
-              load()
-            }
-            const seeded = Array.isArray(result.seeded) ? result.seeded.length : 0
-            const skipped = Array.isArray(result.skipped) ? result.skipped.length : 0
-            const failed = Array.isArray(result.failed) ? result.failed.length : 0
-            setNote({
-              tone: failed > 0 || result.ok === false ? 'warn' : 'ok',
-              message: '恢复出厂完成：补了 ' + seeded + ' 个，跳过 ' + skipped + ' 个，失败 ' + failed + ' 个',
-            })
-          })
-          .catch((error) => {
-            if (!alive.current) return
-            setNote({ tone: 'error', message: '恢复出厂没成功：' + String((error && error.message) || error) })
-          })
-          .then(() => {
-            if (alive.current) setRestoring(false)
-          })
-      }, [restoring, load])
 
       const skills = payload && Array.isArray(payload.skills) ? payload.skills : []
       const hidden = payload && Array.isArray(payload.hidden) ? payload.hidden : []
@@ -2228,25 +2769,10 @@ window.__ModuleLoader__.load({
           h('div', { style: S.cardHint }, '重新扫描只读目录，不改任何文件；列表就是磁盘此刻的样子。')),
 
         h('div', { style: S.card },
-          h('div', { style: S.cardTitle }, '恢复出厂模板'),
+          h('div', { style: S.cardTitle }, '使用提示'),
           h('div', { style: S.cardHint },
-            '只补缺：删掉的出厂技能补回来；自己建的技能一个不碰；改过的出厂技能不被覆盖。'),
-          restoring
-            ? h('div', { style: S.rowBetween }, h('span', { style: S.cardHint }, '正在恢复…'), null)
-            : confirming
-              ? h('div', { style: Object.assign({}, S.rowBetween, { justifyContent: 'flex-start' }) },
-                  h(PrimaryButton, { label: '确认恢复（只补缺）', title: '确认执行恢复出厂', onClick: runRestore }),
-                  h(TextButton, { label: '取消', title: '不恢复', onClick: () => setConfirming(false) }))
-              : h('div', null,
-                  h(PrimaryButton, {
-                    label: '恢复出厂模板',
-                    title: '先点一次，再确认一次才真的执行',
-                    onClick: () => {
-                      setNote(null)
-                      setConfirming(true)
-                    },
-                  })),
-          restore ? h(RestoreSummary, { result: restore }) : null),
+            '数据目录就是名单：把带 SKILL.md 的技能文件夹放进来，点「刷新」就出现在技能台；AI 也可以直接帮你放。删除文件夹即卸载，面板与状态一个字节不动技能本体。')),
+
 
         note ? h(Notice, note) : null,
       )
@@ -2312,7 +2838,7 @@ window.__ModuleLoader__.load({
               padding: '16px',
               fontSize: T.size.sm,
               lineHeight: 1.6,
-              color: 'var(--dsw-alias-state-error-primary)',
+              color: T.c.accent,
             },
           }, '技能台渲染失败：' + String((this.state.error && this.state.error.message) || this.state.error))
         }
@@ -2490,7 +3016,7 @@ window.__ModuleLoader__.load({
         }, 'altria-prompt-deck: composer bridge')
 
         // The settings page — the same deck, a second surface. It is the only
-        // place that shows the absolute paths and offers 恢复出厂. Registering it
+        // place that shows the absolute paths. Registering it
         // at `settings.plugins.tab` puts it inside DSH's own 设置 → 插件 area.
         ctx.effect(() => {
           if (!ctx.slots
