@@ -2332,7 +2332,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
                           ? h('div', { style: S.pairEmpty }, '还没有成员。点下面的「添加成员」把技能加进来。')
                           : (activePairingData.members || []).map((member, index) => h('div', { key: member.name, style: S.pairMember },
                               h('span', { style: S.pairDot }),
-                              h('span', null, member.name),
+                              h('span', { title: String((skillByName[member.name] && skillByName[member.name].description) || '') }, member.name),
                               h('span', { style: S.pairRole, title: '成员备注为空时显示 SKILL.md 的 role 字段' },
                                 String((member.note) || (skillByName[member.name] && skillByName[member.name].role) || (skillByName[member.name] && skillByName[member.name].description) || '')),
                               h(TextButton, { label: '↑', title: '上移（更早加载）', disabled: index === 0, onClick: () => moveMember(activePairingData.id, index, -1) }),
@@ -2346,10 +2346,17 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
                             const name = String((event && event.target && event.target.value) || '')
                             if (name) addMember(activePairingData.id, name)
                           },
-                          style: Object.assign({}, S.searchInput, { width: 'auto', flex: '0 1 auto' }),
+                          style: Object.assign({}, S.searchInput, { width: 'auto', flex: '1 1 auto', maxWidth: 340, textOverflow: 'ellipsis' }),
                         },
                           h('option', { value: '' }, '＋添加成员…'),
-                          skills.map((skill) => h('option', { key: skill.name, value: skill.name }, skill.name)))),
+                          skills.map((skill) => {
+                            // 选项带描述：下拉里只有英文 id 没法判别作用。
+                            // 名字在前（好认），描述截 24 字（太长下拉会横向撑爆）。
+                            const sName = String((skill && skill.name) || '')
+                            const desc = String((skill && skill.description) || '').replace(/\s+/g, ' ').trim()
+                            const label = desc.length > 24 ? desc.slice(0, 24) + '…' : desc
+                            return h('option', { key: sName, value: sName }, sName + (label ? ' · ' + label : ''))
+                          }))),
                       h('div', { style: S.pairActs },
                         h('input', {
                           type: 'text',
