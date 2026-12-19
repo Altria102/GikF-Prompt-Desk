@@ -2322,7 +2322,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
                     }),
                     h(TextButton, { label: '删除搭配', title: '解散这个组合（成员技能不受影响）', onClick: () => deletePairing(activePairingData.id) })),
                   h('div', { style: S.pairHint },
-                    '一次调用加载一组技能。角色说明优先级：成员备注 > SKILL.md 的 role 字段 > description。role 是 6–12 字短标签，AI 可以一键为全部技能补全。'),
+                    '一次调用加载一组技能。角色说明优先级：成员备注 > SKILL.md 的 role 字段 > description。'),
                   h('div', { style: S.pairList },
                     h('section', { style: S.pairCard },
                       h('div', { style: S.pairCardHead },
@@ -2344,11 +2344,12 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
                                     ? '来自 SKILL.md 的 role 字段'
                                     : '来自 SKILL.md 的 description（还没有 role 字段）'),
                               },
-                                (() => {
-                                  // 说明截 40 字：行内一行放下，全量看 hover。
-                                  const raw = String((member.note) || (skillByName[member.name] && skillByName[member.name].role) || (skillByName[member.name] && skillByName[member.name].description) || '')
-                                  return raw.length > 40 ? raw.slice(0, 40) + '…' : raw
-                                })()),
+                                String(((member.note)
+                                  || (skillByName[member.name] && skillByName[member.name].role)
+                                  || (skillByName[member.name] && skillByName[member.name].description)
+                                  || '').length > 40
+                                  ? (member.note || (skillByName[member.name] && skillByName[member.name].role) || (skillByName[member.name] && skillByName[member.name].description) || '').slice(0, 40) + '…'
+                                  : (member.note || (skillByName[member.name] && skillByName[member.name].role) || (skillByName[member.name] && skillByName[member.name].description) || ''))),
                               h(TextButton, { label: '↑', title: '上移（更早加载）', disabled: index === 0, onClick: () => moveMember(activePairingData.id, index, -1) }),
                               h(TextButton, { label: '↓', title: '下移（更晚加载）', disabled: index === (activePairingData.members || []).length - 1, onClick: () => moveMember(activePairingData.id, index, 1) }),
                               h(TextButton, { label: '×', title: '移除（技能本身不受影响）', onClick: () => removeMember(activePairingData.id, member.name) })))),
@@ -2364,8 +2365,6 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
                         },
                           h('option', { value: '' }, '＋添加成员…'),
                           skills.map((skill) => {
-                            // 选项标签：role（6-12 字短标签）优先，没有再用 description 截。
-                            // role 迁移完成后下拉会整体变短好认。
                             const sName = String((skill && skill.name) || '')
                             const role = String((skill && skill.role) || '').trim()
                             const desc = String((skill && skill.description) || '').replace(/\s+/g, ' ').trim()
@@ -2381,17 +2380,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
                           onChange: (event) => renamePairing(activePairingData.id, event && event.target && event.target.value),
                           placeholder: '搭配名称（如：二次元全套）',
                           style: Object.assign({}, S.searchInput, { flex: '1 1 auto' }),
-                        })),
-                      h('div', { style: S.pairActs },
-                        (activePairingData.members || []).map((member) => h('input', {
-                          key: 'note-' + member.name,
-                          type: 'text',
-                          value: member.note,
-                          'aria-label': '成员说明：' + member.name,
-                          placeholder: '成员说明（空 = 用 SKILL.md 的 role）',
-                          onChange: (event) => setMemberNote(activePairingData.id, member.name, event && event.target && event.target.value),
-                          style: Object.assign({}, S.searchInput, { flex: '1 1 auto' }),
-                        }))))))
+                          })))))
               : h('div', { style: S.pairEmpty }, '左边选一个搭配，或点「新建搭配」。')))
       }
 
