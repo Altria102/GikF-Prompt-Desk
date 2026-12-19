@@ -2322,7 +2322,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
                     }),
                     h(TextButton, { label: '删除搭配', title: '解散这个组合（成员技能不受影响）', onClick: () => deletePairing(activePairingData.id) })),
                   h('div', { style: S.pairHint },
-                    '一次调用加载一组技能。角色说明优先显示成员备注，没有备注就用 SKILL.md 的 role 字段。'),
+                    '一次调用加载一组技能。角色说明优先级：成员备注 > SKILL.md 的 role 字段 > description。role 是 6–12 字短标签，AI 可以一键为全部技能补全。'),
                   h('div', { style: S.pairList },
                     h('section', { style: S.pairCard },
                       h('div', { style: S.pairCardHead },
@@ -2338,7 +2338,11 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
                               }, member.name),
                               h('span', {
                                 style: Object.assign({}, S.pairRole, { minWidth: 0 }),
-                                title: '成员备注为空时显示 SKILL.md 的 role 字段',
+                                title: String((member.note)
+                                  ? '成员备注（就地覆盖）'
+                                  : (skillByName[member.name] && skillByName[member.name].role)
+                                    ? '来自 SKILL.md 的 role 字段'
+                                    : '来自 SKILL.md 的 description（还没有 role 字段）'),
                               },
                                 (() => {
                                   // 说明截 40 字：行内一行放下，全量看 hover。
@@ -2360,11 +2364,13 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
                         },
                           h('option', { value: '' }, '＋添加成员…'),
                           skills.map((skill) => {
-                            // 选项带描述：下拉里只有英文 id 没法判别作用。
-                            // 名字在前（好认），描述截 24 字（太长下拉会横向撑爆）。
+                            // 选项标签：role（6-12 字短标签）优先，没有再用 description 截。
+                            // role 迁移完成后下拉会整体变短好认。
                             const sName = String((skill && skill.name) || '')
+                            const role = String((skill && skill.role) || '').trim()
                             const desc = String((skill && skill.description) || '').replace(/\s+/g, ' ').trim()
-                            const label = desc.length > 24 ? desc.slice(0, 24) + '…' : desc
+                            const raw = role || desc
+                            const label = raw.length > 24 ? raw.slice(0, 24) + '…' : raw
                             return h('option', { key: sName, value: sName }, sName + (label ? ' · ' + label : ''))
                           }))),
                       h('div', { style: S.pairActs },

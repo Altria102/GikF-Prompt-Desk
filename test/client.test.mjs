@@ -1231,10 +1231,12 @@ test('搭配成员：添加、上移下移、移除、说明覆盖 role', async 
     shown = harness.text()
     assert.ok(shown.indexOf('mohe-moss') < shown.indexOf('krea2-portrait-prompt'), '上移后 mohe-moss 排前面')
 
-    // 移除：点第一行的移除（mohe-moss）
-    await harness.click('移除')
+    // 移除：点第一行的 ×（mohe-moss）。下拉选项里也有 role 文本，断言改为数成员行按钮。
+    await harness.click('×')
     await harness.settle()
-    assert.doesNotMatch(harness.text(), /反推 · 回环校对/, '移除后成员卡消失')
+    const xButtons = harness.match((node) => node.type === 'button' && node.props.title && String(node.props.title).startsWith('移除'))
+    assert.equal(xButtons.length, 1, '移除后成员行只剩一行（原来两行）')
+    assert.ok(harness.text().indexOf('mohe-moss · 反推') >= 0, 'mohe-moss 只在下拉选项里出现（带 role 标签）')
     host.disposeAll()
   } finally {
     dom.restore()
