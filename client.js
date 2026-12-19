@@ -2332,12 +2332,22 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
                           ? h('div', { style: S.pairEmpty }, '还没有成员。点下面的「添加成员」把技能加进来。')
                           : (activePairingData.members || []).map((member, index) => h('div', { key: member.name, style: S.pairMember },
                               h('span', { style: S.pairDot }),
-                              h('span', { title: String((skillByName[member.name] && skillByName[member.name].description) || '') }, member.name),
-                              h('span', { style: S.pairRole, title: '成员备注为空时显示 SKILL.md 的 role 字段' },
-                                String((member.note) || (skillByName[member.name] && skillByName[member.name].role) || (skillByName[member.name] && skillByName[member.name].description) || '')),
+                              h('span', {
+                                title: String((skillByName[member.name] && skillByName[member.name].description) || ''),
+                                style: { flex: 'none', whiteSpace: 'nowrap', fontFamily: T.mono, fontSize: T.size.xs, color: T.c.ink },
+                              }, member.name),
+                              h('span', {
+                                style: Object.assign({}, S.pairRole, { minWidth: 0 }),
+                                title: '成员备注为空时显示 SKILL.md 的 role 字段',
+                              },
+                                (() => {
+                                  // 说明截 40 字：行内一行放下，全量看 hover。
+                                  const raw = String((member.note) || (skillByName[member.name] && skillByName[member.name].role) || (skillByName[member.name] && skillByName[member.name].description) || '')
+                                  return raw.length > 40 ? raw.slice(0, 40) + '…' : raw
+                                })()),
                               h(TextButton, { label: '↑', title: '上移（更早加载）', disabled: index === 0, onClick: () => moveMember(activePairingData.id, index, -1) }),
                               h(TextButton, { label: '↓', title: '下移（更晚加载）', disabled: index === (activePairingData.members || []).length - 1, onClick: () => moveMember(activePairingData.id, index, 1) }),
-                              h(TextButton, { label: '移除', title: '从这个搭配里移除（技能本身不受影响）', onClick: () => removeMember(activePairingData.id, member.name) })))),
+                              h(TextButton, { label: '×', title: '移除（技能本身不受影响）', onClick: () => removeMember(activePairingData.id, member.name) })))),
                       h('div', { style: S.pairActs },
                         h('select', {
                           'aria-label': '添加成员',
