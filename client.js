@@ -1011,7 +1011,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
         minWidth: 0,
         padding: '8px 12px',
         borderRadius: T.radius.sm,
-        border: '1px dashed var(--dsw-alias-border-l2)',
+        border: '1px dashed ' + T.c.hairlineStrong,
         background: T.c.canvas,
         fontFamily: T.mono,
         fontSize: T.size.xs,
@@ -1212,7 +1212,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
           margin: '0 -8px',
           padding: '12px 8px',
           borderRadius: T.radius.sm,
-          background: hover && !disabled && !isOff ? 'var(--dsw-alias-interactive-bg-hover)' : 'transparent',
+          background: hover && !disabled && !isOff ? T.c.primarySoft : 'transparent',
           // While the wash is up, the divider under this row steps aside —
           // otherwise the block ends on a hard line and reads as a stripe again.
           borderBottomColor: hover && !disabled && !isOff ? 'transparent' : undefined,
@@ -1222,8 +1222,8 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
           // rounded rings on the same footprint, so nothing pokes out of the card.
           transition: motion('background-color 110ms ease, box-shadow 160ms ease'),
           boxShadow: hit
-            ? 'inset 0 0 0 1px var(--dsw-alias-brand-primary)'
-            : (pressed && !disabled && !isOff ? 'inset 0 0 0 1px var(--dsw-alias-border-l2)' : 'none'),
+            ? 'inset 0 0 0 1px ' + T.c.accent
+            : (pressed && !disabled && !isOff ? 'inset 0 0 0 1px ' + T.c.hairlineStrong : 'none'),
         }),
       },
         h('div', { style: S.rowLine },
@@ -1343,14 +1343,14 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
                 paddingBottom: 2,
                 paddingLeft: 10,
                 border: 'none',
-                borderBottom: '1px solid var(--dsw-alias-border-l1)',
+                borderBottom: T.hair,
                 background: 'transparent',
                 font: 'inherit',
                 fontSize: T.size.sm,
                 width: '100%',
                 boxSizing: 'border-box',
                 outline: 'none',
-                color: 'var(--dsw-alias-label-secondary)',
+                color: T.c.body,
               }),
             })
           : note
@@ -1381,16 +1381,16 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
           padding: '8px 10px',
           borderRadius: T.radius.md,
           border: '1px solid ' + (severe
-            ? 'var(--dsw-alias-state-error-primary)'
+            ? T.c.accent
             : good
-              ? 'var(--dsw-alias-brand-primary)'
-              : 'var(--dsw-alias-border-l2)'),
-          background: 'var(--dsw-alias-bg-layer-2)',
+              ? T.c.primary
+              : T.c.hairlineStrong),
+          background: T.c.surface,
           color: severe
-            ? 'var(--dsw-alias-state-error-primary)'
+            ? T.c.accent
             : good
-              ? 'var(--dsw-alias-brand-primary)'
-              : 'var(--dsw-alias-label-secondary)',
+              ? T.c.body
+              : T.c.body,
           fontSize: T.size.sm,
           lineHeight: T.leading.body,
         },
@@ -1420,8 +1420,10 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
           padding: '0 15px',
           borderRadius: T.radius.sm,
           border: T.hairStrong,
-          background: hover && active ? 'var(--dsw-alias-interactive-bg-hover)' : 'transparent',
-          color: active ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-label-dimmed)',
+          background: hover && active ? T.c.primarySoft : 'transparent',
+          // 字色走墨刻 tokens：白天/夜读都由 --gk-* 保证对比度，不跟壳的 dsw 别名（
+          // 白天壳下 label-secondary 偏浅，压在面板的浅纸底上就看不清）。
+          color: active ? T.c.body : T.c.mute,
           fontSize: T.size.sm,
           fontFamily: 'inherit',
           cursor: active ? 'pointer' : 'default',
@@ -1470,11 +1472,11 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
           padding: 0,
           margin: 0,
           borderRadius: T.radius.pill,
-          border: '1px solid ' + (on ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l2)'),
-          background: on ? 'var(--dsw-alias-brand-primary)' : 'transparent',
+          border: '1px solid ' + (on ? T.c.primary : T.c.hairlineStrong),
+          background: on ? T.c.primary : 'transparent',
           cursor: active ? 'pointer' : 'progress',
           opacity: active ? 1 : 0.5,
-          outline: (hover || focused) && active ? '2px solid var(--dsw-alias-interactive-bg-hover)' : 'none',
+          outline: (hover || focused) && active ? '2px solid ' + T.c.primarySoft : 'none',
           outlineOffset: 1,
           transition: motion('background 150ms ease, border-color 150ms ease'),
         },
@@ -1488,7 +1490,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
             width: 10,
             height: 10,
             borderRadius: '50%',
-            background: on ? 'var(--dsw-alias-bg-layer-1, #fff)' : 'var(--dsw-alias-label-tertiary)',
+            background: on ? T.c.canvas : T.c.mute,
             transition: motion('left 150ms ease'),
           },
         }))
@@ -1519,7 +1521,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
         onMouseDown: (event) => { event.currentTarget.style.transform = T.press },
         onMouseUp: (event) => { event.currentTarget.style.transform = '' },
         onMouseLeave: (event) => { event.currentTarget.style.transform = '' },
-        style: Object.assign({}, S.menuItem, danger ? { color: 'var(--dsw-alias-state-error-primary)' } : {}),
+        style: Object.assign({}, S.menuItem, danger ? { color: T.c.accent } : {}),
       }, label)
 
       return h('div', {
@@ -2593,7 +2595,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
         h('code', {
           title: empty ? '宿主还没报出这个路径' : value,
           style: empty
-            ? Object.assign({}, S.pathText, { fontStyle: 'italic', color: 'var(--dsw-alias-label-caption)' })
+            ? Object.assign({}, S.pathText, { fontStyle: 'italic', color: T.c.mute })
             : S.pathText,
         }, empty ? '宿主还没报出这个路径' : value),
         h(TextButton, { label: '复制', title: '复制这个绝对路径', disabled: empty, onClick: () => onCopy(value) }),
@@ -2620,9 +2622,9 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
           height: 25,
           padding: '0 10px',
           borderRadius: T.radius.sm,
-          border: '1px solid var(--dsw-alias-brand-primary)',
-          background: hover && active ? 'var(--dsw-alias-brand-primary)' : 'transparent',
-          color: hover && active ? 'var(--dsw-alias-bg-layer-1, #fff)' : 'var(--dsw-alias-brand-primary)',
+          border: '1px solid ' + T.c.accent,
+          background: hover && active ? T.c.accent : 'transparent',
+          color: hover && active ? T.c.canvas : T.c.accent,
           fontSize: T.size.sm,
           fontWeight: T.weight.strong,
           fontFamily: 'inherit',
@@ -2801,7 +2803,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
               padding: '16px',
               fontSize: T.size.sm,
               lineHeight: 1.6,
-              color: 'var(--dsw-alias-state-error-primary)',
+              color: T.c.accent,
             },
           }, '技能台渲染失败：' + String((this.state.error && this.state.error.message) || this.state.error))
         }
