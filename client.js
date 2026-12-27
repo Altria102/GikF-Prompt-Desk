@@ -2018,10 +2018,6 @@ window.__ModuleLoader__.load({
               onClick: () => setGroupsOpen((open) => !open),
             }),
             h(TextButton, {
-              label: '技能搭配',
-              title: '把常用技能组合存成命名搭配，一键插入整套指令',
-            }),
-            h(TextButton, {
               label: '数据目录',
               title: '在文件管理器里打开数据目录（AI 放文件即导入）',
               onClick: () => openDirectoryNote(dataDir),
