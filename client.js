@@ -43,8 +43,7 @@ window.__ModuleLoader__.load({
      * left alone, which is the whole point of "关掉" rather than "删掉".
      */
     const HIDDEN_API = '/api/altria-prompt-deck/hidden'
-const SAVE_SKILL_API = '/api/altria-prompt-deck/save-skill'
-const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
+    const USAGE_API = '/api/altria-prompt-deck/usage'
     /** The settings page's slot id and label, shared by the registration below. */
     const SETTINGS_ID = 'altria-prompt-deck:settings'
     const SETTINGS_TITLE = '技能台'
@@ -209,30 +208,6 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
       return payload
     }
 
-    /** POST /save-skill —— 写回 SKILL.md。拒绝与失败都抛错，由调用方亮原因。 */
-    async function postSaveSkill(name, content) {
-      const { payload, status } = await requestJson(SAVE_SKILL_API, { name, content })
-      if (payload.ok !== true) {
-        const detail = payload.error && payload.error.message
-          ? payload.error.message
-          : '保存没成功（HTTP ' + status + '）'
-        throw new Error(detail)
-      }
-      return payload
-    }
-
-    /** POST /copy-skill —— 复制技能目录，回新名字（<name>-copy…）。 */
-    async function postCopySkill(name) {
-      const { payload, status } = await requestJson(COPY_SKILL_API, { name })
-      if (payload.ok !== true) {
-        const detail = payload.error && payload.error.message
-          ? payload.error.message
-          : '复制没成功（HTTP ' + status + '）'
-        throw new Error(detail)
-      }
-      return payload
-    }
-
     /**
      * POST /panel — groups and notes. Display state only: a refusal leaves the
      * list arranged as it was, and says so rather than pretending it saved.
@@ -241,8 +216,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
       const { payload, status } = await requestJson(PANEL_API, {
         groups: (panel && panel.groups) || [],
         skills: (panel && panel.skills) || {},
-        pairings: (panel && panel.pairings) || [],
-        ui: (panel && panel.ui) || {},
+          ui: (panel && panel.ui) || {},
       })
       if (payload.ok !== true) {
         const detail = payload.error && payload.error.message
@@ -620,126 +594,10 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
         lineHeight: 1.75,
         color: T.c.ink,
       },
-      detailEditor: {
-        width: '100%',
-        boxSizing: 'border-box',
-        margin: '8px 0',
-        padding: '10px 12px',
-        border: T.hairStrong,
-        borderRadius: T.radius.sm,
-        background: T.c.canvas,
-        color: T.c.ink,
-        fontFamily: T.mono,
-        fontSize: T.size.xs,
-        lineHeight: 1.6,
-        resize: 'vertical',
-        outline: 'none',
-      },
       detailActs: {
         display: 'flex',
         gap: T.gap.xs,
         flexWrap: 'wrap',
-      },
-      /* ---------------- 搭配视图（design/pairing.html） ---------------- */
-      pairHead: {
-        flex: '0 0 auto',
-        display: 'flex',
-        alignItems: 'center',
-        gap: T.gap.xs,
-        padding: '12px 16px',
-        borderBottom: T.hair,
-      },
-      pairTitle: {
-        flex: '1 1 auto',
-        fontFamily: T.serif,
-        fontSize: T.size.lg,
-        fontWeight: T.weight.strong,
-        lineHeight: T.leading.tight,
-        color: T.c.ink,
-        minWidth: 0,
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        whiteSpace: 'nowrap',
-      },
-      pairHint: {
-        flex: '0 0 auto',
-        padding: '8px 16px 0',
-        fontSize: T.size.xs,
-        lineHeight: T.leading.body,
-        color: T.c.mute,
-      },
-      pairList: {
-        flex: '1 1 auto',
-        overflowY: 'auto',
-        padding: '12px 16px 16px',
-        minHeight: 0,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: T.gap.sm,
-        alignItems: 'stretch',
-      },
-      pairCard: {
-        boxSizing: 'border-box',
-        border: T.hair,
-        background: T.c.surface,
-        padding: '12px 16px',
-      },
-      pairCardHead: {
-        display: 'flex',
-        alignItems: 'center',
-        gap: T.gap.xs,
-      },
-      pairName: {
-        flex: '1 1 auto',
-        fontFamily: T.serif,
-        fontWeight: T.weight.strong,
-        fontSize: T.size.md,
-        lineHeight: T.leading.tight,
-        color: T.c.ink,
-        minWidth: 0,
-      },
-      pairBody: {
-        marginTop: T.gap.xs,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: T.gap.xxs,
-      },
-      pairMember: {
-        display: 'flex',
-        alignItems: 'center',
-        gap: T.gap.xs,
-        padding: '4px 0',
-        fontSize: T.size.sm,
-        color: T.c.ink,
-      },
-      pairDot: {
-        flex: '0 0 auto',
-        width: 7,
-        height: 7,
-        background: T.c.accent,
-      },
-      pairRole: {
-        marginLeft: 'auto',
-        fontSize: T.size.xs,
-        color: T.c.mute,
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        whiteSpace: 'nowrap',
-        flex: '0 1 auto',
-      },
-      pairActs: {
-        marginTop: T.gap.xs,
-        display: 'flex',
-        gap: T.gap.xs,
-        flexWrap: 'wrap',
-      },
-      pairEmpty: {
-        border: '1px dashed ' + T.c.hairlineStrong,
-        padding: T.gap.lg,
-        textAlign: 'center',
-        color: T.c.mute,
-        fontSize: T.size.sm,
-        lineHeight: T.leading.loose,
       },
       mainHead: {
         flex: '0 0 auto',
@@ -1276,7 +1134,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
           descShort
             ? h('span', {
                 'data-deck-no-insert': '',
-                title: 'description 太短（少于 20 字），AI 不好选它——点「编辑 SKILL.md」补全',
+                title: 'description 太短（少于 20 字），AI 不好选它——让 AI 优化或手动改文件补全',
                 'aria-label': '描述过短',
                 style: {
                   flex: '0 0 auto',
@@ -1659,10 +1517,6 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
       const [query, setQuery] = useState('')
       /** 排序态：group 分组序（默认）→ recent 最近用 → often 最常用，循环切换。 */
       const [sortMode, setSortMode] = useState('group')
-      /** 面板模式：deck 技能台（默认）⇄ pairings 搭配管理。 */
-      const [mode, setMode] = useState('deck')
-      /** 搭配视图当前选中的搭配 id。 */
-      const [activePairing, setActivePairing] = useState('')
       const [hiddenNames, setHiddenNames] = useState([])
       /** Groups and per-skill notes. Display-only state, saved through the host. */
       const [panelData, setPanelData] = useState({ groups: [], skills: {} })
@@ -1747,6 +1601,8 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
             const via = insertIntoComposer(text)
             if (via) {
               setFeedback({ tone: 'ok', message: '已插入 ' + text.trim() + '，回车就能加载这个技能' })
+              // 用量记账：插入成功才算一次。失败静默——记账不该打扰插入。
+              requestJson(USAGE_API, { name }).catch(() => {})
               flash(setHitName, hitTimer, name, 1200)
               return
             }
@@ -1939,70 +1795,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
 
       const closeDetail = useCallback(() => setDetail(null), [])
 
-      /* ---------------- 详情条操作：编辑 SKILL.md / 复制技能 / 让 AI 优化 -------- */
-
-      /** 进编辑模式：把详情载荷里的 SKILL.md 全文放进草稿。 */
-      const startEdit = useCallback(() => {
-        setDetail((prev) => (prev && prev.data && !prev.data.truncated
-          ? Object.assign({}, prev, { editing: true, draft: String(prev.data.body || ''), saveError: '' })
-          : prev))
-      }, [])
-
-      const changeDraft = useCallback((value) => {
-        setDetail((prev) => (prev ? Object.assign({}, prev, { draft: String(value == null ? '' : value) }) : prev))
-      }, [])
-
-      const cancelEdit = useCallback(() => {
-        setDetail((prev) => (prev ? Object.assign({}, prev, { editing: false, draft: '', saveError: '' }) : prev))
-      }, [])
-
-      /** 保存草稿：写回后关编辑模式、刷新列表，让新描述立刻落进行里。 */
-      const commitEdit = useCallback(() => {
-        setDetail((prev) => {
-          if (!prev || !prev.editing) return prev
-          postSaveSkill(prev.name, String(prev.draft || ''))
-            .then(() => {
-              if (!alive.current) return
-              setDetail((current) => (current && current.name === prev.name
-                ? Object.assign({}, current, { editing: false, draft: '', saveError: '', loading: true })
-                : current))
-              // 写回成功后正文可能变了：重读详情 + 重扫列表。
-              fetchDetail(prev.name).then((payload) => {
-                if (!alive.current) return
-                setDetail((current) => (current && current.name === prev.name
-                  ? Object.assign({}, current, { loading: false, data: payload })
-                  : current))
-              })
-              load()
-              setFeedback({ tone: 'ok', message: '已保存「' + prev.name + '」的 SKILL.md' })
-            })
-            .catch((thrown) => {
-              if (!alive.current) return
-              setDetail((current) => (current && current.name === prev.name
-                ? Object.assign({}, current, { saveError: String((thrown && thrown.message) || thrown) })
-                : current))
-            })
-          return Object.assign({}, prev, { saving: true, saveError: '' })
-        })
-      }, [load])
-
-      /** 复制技能：成功后刷新列表并提示新名字。 */
-      const copySkill = useCallback(() => {
-        setDetail((prev) => {
-          if (!prev) return prev
-          postCopySkill(prev.name)
-            .then((result) => {
-              if (!alive.current) return
-              load()
-              setFeedback({ tone: 'ok', message: '已复制为「' + String((result && result.name) || prev.name + '-copy') + '」，刷新后的列表里能看到' })
-            })
-            .catch((thrown) => {
-              if (!alive.current) return
-              setFeedback({ tone: 'error', message: String((thrown && thrown.message) || thrown) })
-            })
-          return prev
-        })
-      }, [load])
+      /* ---------------- 详情条操作：让 AI 优化 / 打开 / 复制路径 -------- */
 
       /** 让 AI 优化：优化指令模板 + SKILL.md 全文插进输入框，回车即让 AI 改。 */
       const askOptimize = useCallback(() => {
@@ -2054,121 +1847,11 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
       const hiddenSkills = payload && Array.isArray(payload.hiddenSkills)
         ? payload.hiddenSkills
         : hiddenNames.map((name) => ({ name }))
-      // 搭配组合：panel state 的 pairings，缺省空数组。
-      const pairings = Array.isArray(panelData.pairings) ? panelData.pairings : []
-      const activePairingData = pairings.find((pairing) => pairing.id === activePairing) || null
       // 名字 → entry 的映射：搭配成员的角色说明优先级 note > frontmatter role > description。
       const skillByName = {}
       for (const skill of skills.concat(hiddenSkills)) {
         if (skill && skill.name && !skillByName[skill.name]) skillByName[skill.name] = skill
       }
-
-      /* ---------------------- 搭配（pairings）管理 ---------------------- */
-
-      /** 新建一个空搭配并选中它。id 就地生成，与分组一致。 */
-      const createPairing = useCallback(() => {
-        const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)
-        const next = pairings.concat([{ id, name: '新搭配', members: [] }])
-        persistPanel(Object.assign({}, panelData, { pairings: next }))
-        setActivePairing(id)
-      }, [pairings, panelData])
-
-      const deletePairing = useCallback((id) => {
-        persistPanel(Object.assign({}, panelData, {
-          pairings: pairings.filter((pairing) => pairing.id !== id),
-        }))
-        setActivePairing('')
-        setFeedback({ tone: 'ok', message: '已删除这个搭配（成员技能本身不受影响）' })
-      }, [pairings, panelData])
-
-      const renamePairing = useCallback((id, name) => {
-        const clean = String(name == null ? '' : name).trim()
-        if (!clean) return
-        persistPanel(Object.assign({}, panelData, {
-          pairings: pairings.map((pairing) => (pairing.id === id ? Object.assign({}, pairing, { name: clean }) : pairing)),
-        }))
-      }, [pairings, panelData])
-
-      /** 整批替换一个搭配的成员序列（增删排序都走这里，一次写盘）。 */
-      const updateMembers = useCallback((id, members) => {
-        persistPanel(Object.assign({}, panelData, {
-          pairings: pairings.map((pairing) => (pairing.id === id ? Object.assign({}, pairing, { members }) : pairing)),
-        }))
-      }, [pairings, panelData])
-
-      const addMember = useCallback((id, name) => {
-        const pairing = pairings.find((entry) => entry.id === id)
-        if (!pairing) return
-        if (pairing.members.some((member) => member.name === name)) {
-          setFeedback({ tone: 'warn', message: '「' + name + '」已经在这个搭配里' })
-          return
-        }
-        updateMembers(id, pairing.members.concat([{ name, note: '' }]))
-      }, [pairings, updateMembers])
-
-      const removeMember = useCallback((id, name) => {
-        const pairing = pairings.find((entry) => entry.id === id)
-        if (!pairing) return
-        updateMembers(id, pairing.members.filter((member) => member.name !== name))
-      }, [pairings, updateMembers])
-
-      const moveMember = useCallback((id, index, delta) => {
-        const pairing = pairings.find((entry) => entry.id === id)
-        if (!pairing) return
-        const next = pairing.members.slice()
-        const target = index + delta
-        if (target < 0 || target >= next.length) return
-        const swapped = next[target]
-        next[target] = next[index]
-        next[index] = swapped
-        updateMembers(id, next)
-      }, [pairings, updateMembers])
-
-      const setMemberNote = useCallback((id, name, note) => {
-        const pairing = pairings.find((entry) => entry.id === id)
-        if (!pairing) return
-        updateMembers(id, pairing.members.map((member) => (member.name === name ? Object.assign({}, member, { note: String(note == null ? '' : note).trim() }) : member)))
-      }, [pairings, updateMembers])
-
-      /**
-       * 插入整套：按成员顺序逐条 /check，失效成员跳过并在提示里说明，
-       * 其余按顺序写进输入框（一次 setDraft 放整组，保持顺序、一次粘贴）。
-       */
-      const insertPairing = useCallback((pairing) => {
-        if (!pairing || !Array.isArray(pairing.members) || pairing.members.length === 0) return
-        setBusyName(pairing.id)
-        setFeedback(null)
-        Promise.all(pairing.members.map((member) =>
-          fetchCheck(member.name).then((check) => ({ member, ok: check.ok === true, invocation: typeof check.invocation === 'string' ? check.invocation : '' }))
-            .catch(() => ({ member, ok: false, invocation: '' }))))
-          .then((results) => {
-            if (!alive.current) return
-            const usable = results.filter((entry) => entry.ok)
-            const skipped = results.filter((entry) => !entry.ok).map((entry) => entry.member.name)
-            if (usable.length === 0) {
-              setFeedback({ tone: 'error', message: '这个搭配的成员全都失效了（可能已被删除或关闭），没插入任何指令' })
-              return
-            }
-            const text = usable.map((entry) => (entry.invocation || '/' + entry.member.name)).join('')
-            const via = insertIntoComposer(text)
-            if (via) {
-              const note = '已插入 ' + usable.length + ' 条指令'
-                + (skipped.length > 0 ? '；跳过失效成员：' + skipped.join('、') : '')
-              setFeedback({ tone: skipped.length > 0 ? 'warn' : 'ok', message: note })
-            } else {
-              pendingInsert = { text, name: pairing.id, sessionId: String(sessionId || '') }
-              setFeedback({ tone: 'warn', message: '输入框还没准备好，整组指令已记下：回到这个会话后自动插入' })
-            }
-          })
-          .catch((error) => {
-            if (!alive.current) return
-            setFeedback({ tone: 'error', message: String((error && error.message) || error) })
-          })
-          .then(() => {
-            if (alive.current) setBusyName('')
-          })
-      }, [sessionId])
-
 
       /** 用量的相对时间文案：今天 N 次 / 昨天 / N 天前 / 从未。 */
       // Folders the scanner refused. Silent skipping reads as "the plugin is
@@ -2289,10 +1972,7 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
         if (typeof process !== 'undefined' && process.env && process.env.DECK_TRACE) console.log('TRACE restore-effect ran', { hasPanel: !!(payload && payload.panel) })
         if (uiRestored.current || !payload || !payload.panel) return
         const ui = payload.panel.ui || {}
-        if (ui.activeGroup) {
-          setActiveGroupId(ui.activeGroup)
-          setActivePairing(ui.activeGroup.startsWith('p') ? ui.activeGroup : '')
-        }
+        if (ui.activeGroup) setActiveGroupId(ui.activeGroup)
         if (ui.sortMode) setSortMode(ui.sortMode)
         // 第一次拿到 panel 就算恢复完成：没有记忆也从这一刻开始记录变化。
         uiRestored.current = true
@@ -2308,104 +1988,6 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
         setPanelData((previous) => Object.assign({}, previous, { ui }))
         persistPanel(Object.assign({}, panelData, { ui }))
       }, [activeGroupId, sortMode])
-
-
-      if (mode === 'pairings') {
-        return h('div', { style: S.deck },
-          // ── 左：搭配导航 ──
-          h('div', { style: S.nav },
-            h('div', { style: S.navHead },
-              h('div', { style: S.navTitle }, '技能搭配'),
-              h('div', { style: S.navSub }, pairings.length + ' 套组合 · 一键插入整套指令')),
-            h('nav', { role: 'navigation', style: S.navGroups },
-              pairings.map((pairing) => h('button', {
-                key: 'pair-' + pairing.id,
-                style: Object.assign({}, S.navItem, activePairing === pairing.id ? S.navItemOn : {}),
-                onClick: () => setActivePairing(pairing.id),
-              },
-                h('span', { style: S.navDot, 'data-on': activePairing === pairing.id ? 'true' : 'false' }),
-                h('span', { style: S.navName }, pairing.name),
-                h('span', { style: S.navCount }, String((pairing.members || []).length))))),
-            h('div', { style: S.navFoot },
-              h(TextButton, { label: '新建搭配', title: '建一个空搭配，再把技能加进去', onClick: createPairing }),
-              h(TextButton, { label: '返回技能台', title: '回到技能列表', onClick: () => setMode('deck') }))),
-
-          // ── 右：搭配详情 ──
-          h('div', { style: S.deckMain },
-            feedback ? h(Notice, feedback) : null,
-            activePairingData
-              ? h('div', null,
-                  h('div', { style: S.pairHead },
-                    h('span', { style: S.pairTitle }, activePairingData.name),
-                    h(TextButton, {
-                      label: busyName === activePairingData.id ? '插入中…' : '＋插入整套指令',
-                      title: '按成员顺序把每条 /指令 插进输入框（失效成员跳过）',
-                      disabled: Boolean(busyName),
-                      onClick: () => insertPairing(activePairingData),
-                    }),
-                    h(TextButton, { label: '删除搭配', title: '解散这个组合（成员技能不受影响）', onClick: () => deletePairing(activePairingData.id) })),
-                  h('div', { style: S.pairHint },
-                    '一次调用加载一组技能。角色说明优先级：成员备注 > SKILL.md 的 role 字段 > description。'),
-                  h('div', { style: S.pairList },
-                    h('section', { style: S.pairCard },
-                      h('div', { style: S.pairCardHead },
-                        h('span', { style: S.pairName }, '组合成员 · 按加载顺序')),
-                      h('div', { style: S.pairBody },
-                        (activePairingData.members || []).length === 0
-                          ? h('div', { style: S.pairEmpty }, '还没有成员。点下面的「添加成员」把技能加进来。')
-                          : (activePairingData.members || []).map((member, index) => h('div', { key: member.name, style: S.pairMember },
-                              h('span', { style: S.pairDot }),
-                              h('span', {
-                                title: String((skillByName[member.name] && skillByName[member.name].description) || ''),
-                                style: { flex: 'none', whiteSpace: 'nowrap', fontFamily: T.mono, fontSize: T.size.xs, color: T.c.ink },
-                              }, member.name),
-                              h('span', {
-                                style: Object.assign({}, S.pairRole, { minWidth: 0 }),
-                                title: String((member.note)
-                                  ? '成员备注（就地覆盖）'
-                                  : (skillByName[member.name] && skillByName[member.name].role)
-                                    ? '来自 SKILL.md 的 role 字段'
-                                    : '来自 SKILL.md 的 description（还没有 role 字段）'),
-                              },
-                                String(((member.note)
-                                  || (skillByName[member.name] && skillByName[member.name].role)
-                                  || (skillByName[member.name] && skillByName[member.name].description)
-                                  || '').length > 40
-                                  ? (member.note || (skillByName[member.name] && skillByName[member.name].role) || (skillByName[member.name] && skillByName[member.name].description) || '').slice(0, 40) + '…'
-                                  : (member.note || (skillByName[member.name] && skillByName[member.name].role) || (skillByName[member.name] && skillByName[member.name].description) || ''))),
-                              h(TextButton, { label: '↑', title: '上移（更早加载）', disabled: index === 0, onClick: () => moveMember(activePairingData.id, index, -1) }),
-                              h(TextButton, { label: '↓', title: '下移（更晚加载）', disabled: index === (activePairingData.members || []).length - 1, onClick: () => moveMember(activePairingData.id, index, 1) }),
-                              h(TextButton, { label: '×', title: '移除（技能本身不受影响）', onClick: () => removeMember(activePairingData.id, member.name) })))),
-                      h('div', { style: S.pairActs },
-                        h('select', {
-                          'aria-label': '添加成员',
-                          value: '',
-                          onChange: (event) => {
-                            const name = String((event && event.target && event.target.value) || '')
-                            if (name) addMember(activePairingData.id, name)
-                          },
-                          style: Object.assign({}, S.searchInput, { width: 'auto', flex: '1 1 auto', maxWidth: 340, textOverflow: 'ellipsis' }),
-                        },
-                          h('option', { value: '' }, '＋添加成员…'),
-                          skills.map((skill) => {
-                            const sName = String((skill && skill.name) || '')
-                            const role = String((skill && skill.role) || '').trim()
-                            const desc = String((skill && skill.description) || '').replace(/\s+/g, ' ').trim()
-                            const raw = role || desc
-                            const label = raw.length > 24 ? raw.slice(0, 24) + '…' : raw
-                            return h('option', { key: sName, value: sName }, sName + (label ? ' · ' + label : ''))
-                          }))),
-                      h('div', { style: S.pairActs },
-                        h('input', {
-                          type: 'text',
-                          value: activePairingData.name,
-                          'aria-label': '搭配名称',
-                          onChange: (event) => renamePairing(activePairingData.id, event && event.target && event.target.value),
-                          placeholder: '搭配名称（如：二次元全套）',
-                          style: Object.assign({}, S.searchInput, { flex: '1 1 auto' }),
-                          })))))
-              : h('div', { style: S.pairEmpty }, '左边选一个搭配，或点「新建搭配」。')))
-      }
 
       return h('div', { style: S.deck },
         // ── 左：分组导航 ──
@@ -2438,7 +2020,6 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
             h(TextButton, {
               label: '技能搭配',
               title: '把常用技能组合存成命名搭配，一键插入整套指令',
-              onClick: () => setMode('pairings'),
             }),
             h(TextButton, {
               label: '数据目录',
@@ -2561,44 +2142,9 @@ const COPY_SKILL_API = '/api/altria-prompt-deck/copy-skill'
                   ? h('div', { style: S.detailFull }, '正在读取 SKILL.md…')
                   : detail.error
                     ? h('div', { style: Object.assign({}, S.detailFull, { color: T.c.accent }) }, '读不到：' + String(detail.error))
-                    : detail.editing
-                      ? h('div', null,
-                          h('textarea', {
-                            value: String(detail.draft || ''),
-                            'aria-label': 'SKILL.md 编辑',
-                            rows: 8,
-                            onChange: (event) => changeDraft(event && event.target && event.target.value),
-                            onKeyDown: (event) => {
-                              if (event && event.key === 'Escape') {
-                                if (typeof event.preventDefault === 'function') event.preventDefault()
-                                cancelEdit()
-                              }
-                            },
-                            style: S.detailEditor,
-                          }),
-                          detail.saveError
-                            ? h('div', { style: Object.assign({}, S.detailFull, { color: T.c.accent }) }, '保存没成功：' + String(detail.saveError))
-                            : null,
-                          h('div', { style: S.detailActs },
-                            h(TextButton, {
-                              label: detail.saving ? '保存中…' : '保存',
-                              title: '写回 SKILL.md（Esc 取消编辑）',
-                              disabled: Boolean(detail.saving),
-                              onClick: commitEdit,
-                            }),
-                            h(TextButton, { label: '取消', title: '放弃改动', disabled: Boolean(detail.saving), onClick: cancelEdit })))
-                      : h('div', null,
+                    : h('div', null,
                           h('div', { style: S.detailFull }, String((detail.data && detail.data.description) || '')),
                           h('div', { style: S.detailActs },
-                            h(TextButton, {
-                              label: '编辑 SKILL.md',
-                              title: (detail.data && detail.data.truncated)
-                                ? '正文太长（超过详情接口上限），请直接改文件'
-                                : '在详情条里编辑并保存 SKILL.md',
-                              disabled: Boolean(detail.data && detail.data.truncated),
-                              onClick: startEdit,
-                            }),
-                            h(TextButton, { label: '复制技能', title: '整目录复制为 <名字>-copy 新技能', onClick: copySkill }),
                             h(TextButton, { label: '让 AI 优化', title: '把 SKILL.md 全文包装成优化请求插进输入框', onClick: askOptimize }),
                             h(TextButton, { label: '打开目录', title: '在文件管理器里打开这个技能目录', onClick: () => openSkillDir({ name: detail.name, directory: detail.directory }) }),
                             h(TextButton, { label: '复制路径', title: '复制 SKILL.md 路径', onClick: () => copyText(skillManifest({ directory: detail.directory })) }))))

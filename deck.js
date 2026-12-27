@@ -8,7 +8,7 @@
  *
  * Layout it owns:
  *   <dataDir>/skills/<skill-name>/SKILL.md   the skills themselves — the truth
- *   <dataDir>/state.json                     hidden/panel/usage/pairings state
+ *   <dataDir>/state.json                     hidden/panel/usage state
  *
  * 纯目录模型：数据目录是技能的唯一来源。没有出厂模板、没有播种；AI 或用户
  * 把带 SKILL.md 的文件夹放进 skills/ 即完成导入，删掉即卸载。
@@ -203,24 +203,12 @@ export function createDeck(options = {}) {
       if (note.length === 0 && group.length === 0) continue
       skills[name] = { group, note }
     }
-    // 搭配：命名组合 + 有序成员。成员 note 空 = 显示 frontmatter role，有值 = 覆盖。
-    const pairings = (Array.isArray(value.pairings) ? value.pairings : [])
-      .filter((pairing) => pairing && typeof pairing === 'object')
-      .map((pairing) => ({
-        id: typeof pairing.id === 'string' ? pairing.id : '',
-        name: typeof pairing.name === 'string' ? pairing.name : '',
-        members: (Array.isArray(pairing.members) ? pairing.members : [])
-          .filter((member) => member && typeof member === 'object' && typeof member.name === 'string')
-          .map((member) => ({ name: member.name, note: typeof member.note === 'string' ? member.note : '' })),
-      }))
-      .filter((pairing) => pairing.id.length > 0)
-    // UI 记忆：上次选中的分组与排序态，面板打开时恢复（T7）。
     const uiRaw = value.ui && typeof value.ui === 'object' && !Array.isArray(value.ui) ? value.ui : {}
     const ui = {
       activeGroup: typeof uiRaw.activeGroup === 'string' ? uiRaw.activeGroup : '',
       sortMode: ['group', 'recent', 'often'].includes(uiRaw.sortMode) ? uiRaw.sortMode : '',
     }
-    return { groups, skills, pairings, ui }
+    return { groups, skills, ui }
   }
 
   async function panel() {
