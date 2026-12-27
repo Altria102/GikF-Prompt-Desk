@@ -1,6 +1,6 @@
 {
   "name": "@local/altria-prompt-deck",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "画图技能台：数据目录即名单，把插件自带与自建的技能注册给 DSH",
